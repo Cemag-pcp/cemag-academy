@@ -128,7 +128,6 @@ export const MOCK_COURSES: Course[] = [
     criadoEm: '2024-01-10',
     categoria: 'Segurança',
     tags: ['NR12', 'Segurança', 'Obrigatório'],
-    mediaAvaliacao: 4.6,
     totalInscritos: 48,
     modulos: [
       {
@@ -196,7 +195,6 @@ export const MOCK_COURSES: Course[] = [
     criadoEm: '2024-02-20',
     categoria: 'Manutenção',
     tags: ['Manutenção', 'Colhedoras', 'Técnico'],
-    mediaAvaliacao: 4.2,
     totalInscritos: 22,
     modulos: [
       {
@@ -239,7 +237,6 @@ export const MOCK_COURSES: Course[] = [
     criadoEm: '2024-03-01',
     categoria: 'Liderança',
     tags: ['Liderança', 'Gestão', 'Soft Skills'],
-    mediaAvaliacao: 4.8,
     totalInscritos: 12,
     modulos: [
       {

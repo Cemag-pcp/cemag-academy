@@ -2,6 +2,9 @@ from rest_framework import serializers
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from .models import User, Permission, Department, Cargo
 
+# Tamanho mínimo da senha: 4, para permitir usar a matrícula como senha inicial
+SENHA_MINIMA = 4
+
 
 class PermissionSerializer(serializers.ModelSerializer):
     class Meta:
@@ -11,26 +14,47 @@ class PermissionSerializer(serializers.ModelSerializer):
 
 class UserSerializer(serializers.ModelSerializer):
     permissions = PermissionSerializer(source='permissions_obj', read_only=True)
+    lider_nome  = serializers.CharField(source='lider.nome', read_only=True, default='')
 
     class Meta:
         model = User
         fields = [
             'id', 'matricula', 'nome', 'email', 'cargo', 'departamento',
-            'role', 'status', 'avatar', 'data_admissao',
+            'role', 'status', 'avatar', 'data_admissao', 'lider', 'lider_nome',
             'permissions', 'date_joined',
         ]
         read_only_fields = ['id', 'date_joined']
 
 
-class UserCreateSerializer(serializers.ModelSerializer):
-    password = serializers.CharField(write_only=True, min_length=8)
+class _LiderMixin:
+    """O líder precisa ser gestor ou RH, ativo, e não pode ser a própria pessoa."""
+
+    def validate_lider(self, value):
+        if value is None:
+            return value
+        if value.role not in (User.Role.GESTOR, User.Role.RH) or value.status != User.Status.ATIVO:
+            raise serializers.ValidationError('O líder precisa ser um gestor ou RH ativo.')
+        if self.instance is not None and value.pk == self.instance.pk:
+            raise serializers.ValidationError('A pessoa não pode ser líder dela mesma.')
+        return value
+
+
+class UserCreateSerializer(_LiderMixin, serializers.ModelSerializer):
+    password = serializers.CharField(write_only=True, min_length=SENHA_MINIMA,
+        error_messages={'min_length': f'A senha deve ter pelo menos {SENHA_MINIMA} caracteres.'})
 
     class Meta:
         model = User
         fields = [
             'matricula', 'nome', 'email', 'password', 'cargo',
-            'departamento', 'role', 'status', 'data_admissao',
+            'departamento', 'role', 'status', 'data_admissao', 'lider',
         ]
+
+    def validate(self, attrs):
+        # Colaborador sempre entra com o líder definido (é quem acompanha o time dele)
+        if attrs.get('role', User.Role.COLABORADOR) == User.Role.COLABORADOR and not attrs.get('lider'):
+            raise serializers.ValidationError({'lider': 'Escolha o líder do colaborador.'})
+        return attrs
 
     def create(self, validated_data):
         password = validated_data.pop('password')
@@ -40,10 +64,10 @@ class UserCreateSerializer(serializers.ModelSerializer):
         return user
 
 
-class UserUpdateSerializer(serializers.ModelSerializer):
+class UserUpdateSerializer(_LiderMixin, serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ['nome', 'cargo', 'departamento', 'role', 'status', 'data_admissao', 'avatar']
+        fields = ['nome', 'cargo', 'departamento', 'role', 'status', 'data_admissao', 'avatar', 'lider']
 
 
 AVATAR_MAX_BYTES = 2 * 1024 * 1024
@@ -72,7 +96,8 @@ class MePerfilSerializer(_AvatarMixin, serializers.ModelSerializer):
 
 class ChangePasswordSerializer(serializers.Serializer):
     old_password = serializers.CharField(write_only=True)
-    new_password = serializers.CharField(write_only=True, min_length=8)
+    new_password = serializers.CharField(write_only=True, min_length=SENHA_MINIMA,
+        error_messages={'min_length': f'A senha deve ter pelo menos {SENHA_MINIMA} caracteres.'})
 
     def validate_old_password(self, value):
         user = self.context['request'].user

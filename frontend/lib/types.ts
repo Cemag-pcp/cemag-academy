@@ -33,6 +33,9 @@ export interface User {
   status: Status
   avatar?: string
   dataAdmissao: string
+  /** Líder direto (gestor/RH), definido pelo RH no cadastro */
+  liderId?: string | null
+  liderNome?: string
   permissions: Permission
   cursosAtribuidos: string[]
   cursosCompletos: string[]
@@ -144,7 +147,6 @@ export interface Course {
   tags: string[]
   instrutor?: string
   temAvaliacao: boolean
-  mediaAvaliacao: number
   totalInscritos: number
   totalAulas?: number
   // Google Drive

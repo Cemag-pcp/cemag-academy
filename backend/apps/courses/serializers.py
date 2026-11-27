@@ -120,11 +120,11 @@ class CourseListSerializer(serializers.ModelSerializer):
     """Serializer leve para listagem."""
     total_aulas = serializers.SerializerMethodField()
     total_inscritos = serializers.SerializerMethodField()
-    media_avaliacao = serializers.SerializerMethodField()
 
     criado_por_id   = serializers.UUIDField(source='criado_por.id',   read_only=True, default=None)
     criado_por_nome = serializers.CharField(source='criado_por.nome', read_only=True, default=None)
     tem_avaliacao   = serializers.SerializerMethodField()
+    meu_progresso   = serializers.SerializerMethodField()
 
     class Meta:
         model = Course
@@ -133,22 +133,36 @@ class CourseListSerializer(serializers.ModelSerializer):
             'obrigatorio', 'prazo', 'publicado', 'categoria', 'tags',
             'criado_em', 'versao', 'modalidade', 'criado_por_id', 'criado_por_nome',
             'tem_avaliacao',
-            'total_aulas', 'total_inscritos', 'media_avaliacao',
+            'total_aulas', 'total_inscritos', 'meu_progresso',
         ]
 
+    # Na listagem as contagens vêm anotadas na consulta (views.CourseViewSet);
+    # a consulta por objeto fica só como reserva
     def get_total_aulas(self, obj):
+        if hasattr(obj, 'n_aulas'):
+            return obj.n_aulas
         from apps.courses.models import Lesson
         return Lesson.objects.filter(modulo__curso=obj).count()
 
     def get_total_inscritos(self, obj):
+        if hasattr(obj, 'n_inscritos'):
+            return obj.n_inscritos
         from apps.progress.models import CourseProgress
         return CourseProgress.objects.filter(curso=obj).count()
 
-    def get_media_avaliacao(self, obj):
-        from apps.progress.models import CourseProgress
-        from django.db.models import Avg
-        avg = CourseProgress.objects.filter(curso=obj, nota_avaliacao__isnull=False).aggregate(avg=Avg('nota_avaliacao'))['avg']
-        return round(avg, 1) if avg else 0
+    def get_meu_progresso(self, obj):
+        """Progresso de quem está logado (pré-carregado pela view para a página)."""
+        p = (self.context.get('meus_progressos') or {}).get(obj.id)
+        if not p:
+            return None
+        return {
+            'id': p.id, 'curso': str(p.curso_id), 'colaborador': str(p.colaborador_id),
+            'status': p.status, 'percentual': p.percentual,
+            'aulas_completas': p.aulas_completas, 'arquivos_drive_completos': p.arquivos_drive_completos,
+            'nota_avaliacao': p.nota_avaliacao, 'status_avaliacao': p.status_avaliacao,
+            'tentativas_realizadas': p.tentativas_realizadas, 'data_inicio': p.data_inicio,
+            'data_conclusao': p.data_conclusao, 'certificado_gerado': p.certificado_gerado,
+        }
 
     def get_tem_avaliacao(self, obj):
         return obj.avaliacao_id is not None

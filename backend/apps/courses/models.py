@@ -49,7 +49,8 @@ class Lesson(models.Model):
     class Meta:
         verbose_name = 'Aula'
         verbose_name_plural = 'Aulas'
-        ordering = ['ordem']
+        # Desempate fixo: a sequência obrigatória da trilha depende desta ordem
+        ordering = ['ordem', 'id']
 
     def __str__(self):
         return self.titulo
@@ -65,7 +66,7 @@ class Module(models.Model):
     class Meta:
         verbose_name = 'Módulo'
         verbose_name_plural = 'Módulos'
-        ordering = ['ordem']
+        ordering = ['ordem', 'id']
 
     def __str__(self):
         return self.titulo

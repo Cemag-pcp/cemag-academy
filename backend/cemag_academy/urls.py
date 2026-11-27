@@ -33,6 +33,7 @@ urlpatterns = [
     path('api/v1/audit/',         include('apps.audit.urls')),
     path('api/v1/dashboard/',     include('apps.dashboard.urls')),
     path('api/v1/acervo/',        include('apps.acervo.urls')),
+    path('api/v1/eficacia/',      include('apps.eficacia.urls')),
 
     # OpenAPI / Swagger
     path('api/schema/',        SpectacularAPIView.as_view(),         name='schema'),

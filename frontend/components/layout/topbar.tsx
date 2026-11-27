@@ -20,6 +20,8 @@ import type { Role } from '@/lib/types'
 const TITULOS_ROTA: [string, string][] = [
   ['/avaliacoes/revisar', 'Revisar avaliação'],
   ['/avaliacoes', 'Avaliações'],
+  ['/eficacia', 'Avaliação de Eficácia'],
+  ['/meu-time', 'Meu Time'],
   ['/cadastros/cargos', 'Cargos'],
   ['/cadastros/setores', 'Setores'],
   ['/cadastros', 'Cadastros'],
@@ -35,7 +37,7 @@ const TITULOS_ROTA: [string, string][] = [
 
 function tituloDaRota(pathname: string, role: Role): string {
   if (pathname === '/cursos' || pathname.startsWith('/cursos/')) {
-    return role === 'colaborador' ? 'Minhas Trilhas' : 'Gerenciar Trilhas'
+    return 'Gerenciar Trilhas'
   }
   const achado = TITULOS_ROTA.find(([rota]) => pathname === rota || pathname.startsWith(rota + '/'))
   return achado?.[1] ?? ''

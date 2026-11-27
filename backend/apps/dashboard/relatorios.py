@@ -64,6 +64,8 @@ class RelatorioColaboradoresView(generics.ListAPIView):
 
     def get_queryset(self):
         qs = User.objects.filter(role='colaborador')
+        if self.request.user.role == 'gestor':
+            qs = qs.filter(status='ativo')  # desativado não aparece para o gestor
         departamento = self.request.query_params.get('departamento')
         if departamento:
             qs = qs.filter(departamento=departamento)

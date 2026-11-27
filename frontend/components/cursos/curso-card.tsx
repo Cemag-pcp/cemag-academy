@@ -1,10 +1,9 @@
 'use client'
 
-import { BookOpen, Clock, Users, Star, ChevronRight, Lock, MoreVertical, Edit, Ban, ClipboardList } from 'lucide-react'
+import { BookOpen, Clock, Users, UserPen, ChevronRight, Lock, MoreVertical, Edit, Ban, ClipboardList } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { Progress } from '@/components/ui/progress'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -110,27 +109,25 @@ export function CursoCard({
             <BookOpen className="w-3 h-3" />
             {totalAulas} aulas
           </div>
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1" title={`${curso.totalInscritos} pessoa(s) já começaram esta trilha`}>
             <Users className="w-3 h-3" />
-            {curso.totalInscritos}
+            {curso.totalInscritos} {curso.totalInscritos === 1 ? 'inscrito' : 'inscritos'}
           </div>
-          {curso.mediaAvaliacao > 0 && (
-            <div className="flex items-center gap-1 ml-auto">
-              <Star className="w-3 h-3 fill-primary text-primary" />
-              <span className="font-medium text-foreground">{curso.mediaAvaliacao}</span>
-            </div>
-          )}
         </div>
 
-        {/* Progresso (se aplicável) */}
+        {curso.criadoPorNome && (
+          <p className="flex items-center gap-1 text-xs text-muted-foreground mb-3 min-w-0" title={`Criada por ${curso.criadoPorNome}`}>
+            <UserPen className="w-3 h-3 flex-shrink-0" />
+            <span className="truncate">Criada por <span className="text-foreground">{curso.criadoPorNome}</span></span>
+          </p>
+        )}
+
+        {/* Progresso (se aplicável): só o percentual */}
         {progresso && (
-          <div className="mb-3">
-            <div className="flex items-center justify-between mb-1">
-              <span className="text-[10px] text-muted-foreground">Progresso</span>
-              <span className="text-[10px] font-medium">{progresso.percentual}%</span>
-            </div>
-            <Progress value={progresso.percentual} className="h-1.5" />
-          </div>
+          <p className="flex items-center justify-between text-xs mb-3">
+            <span className="text-muted-foreground">Progresso</span>
+            <span className="font-medium">{progresso.percentual}%</span>
+          </p>
         )}
 
         {/* Footer */}

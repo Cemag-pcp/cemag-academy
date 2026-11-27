@@ -96,7 +96,6 @@ export function mapCourse(raw: any): Course {
     tags: raw.tags ?? [],
     instrutor: raw.instrutor ?? undefined,
     totalInscritos: raw.total_inscritos ?? 0,
-    mediaAvaliacao: raw.media_avaliacao ?? 0,
     totalAulas: raw.total_aulas ?? (raw.modulos ?? []).reduce(
       (acc: number, m: any) => acc + (m.aulas?.length ?? 0), 0
     ),

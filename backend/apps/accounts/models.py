@@ -57,6 +57,10 @@ class User(AbstractBaseUser, PermissionsMixin):
     status          = models.CharField(max_length=10, choices=Status.choices, default=Status.ATIVO)
     avatar          = models.ImageField(upload_to='avatars/', null=True, blank=True)
     data_admissao   = models.DateField(null=True, blank=True)
+    # Líder direto (gestor/RH) — definido pelo RH no cadastro; o gestor acompanha o time em "Meu Time"
+    lider           = models.ForeignKey(
+        'self', on_delete=models.SET_NULL, null=True, blank=True, related_name='liderados',
+    )
     permissions_obj = models.OneToOneField(
         Permission,
         on_delete=models.SET_NULL,

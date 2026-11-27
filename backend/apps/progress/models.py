@@ -45,3 +45,51 @@ class CourseProgress(models.Model):
 
     def __str__(self):
         return f'{self.colaborador} — {self.curso} ({self.percentual:.0f}%)'
+
+
+class TentativaAvaliacao(models.Model):
+    """
+    Cada envio da prova de uma trilha, com todas as respostas — comprovação do
+    treinamento e "ver minhas respostas". Os textos da questão/alternativa ficam
+    copiados, para o histórico não mudar se a prova for editada depois.
+    """
+    ORIGEM_ACADEMY = 'academy'
+    ORIGEM_LEGADO  = 'legado'   # migrada do Academy antigo (só a última resposta de cada questão)
+
+    progresso    = models.ForeignKey(CourseProgress, on_delete=models.CASCADE, related_name='tentativas')
+    numero       = models.PositiveSmallIntegerField()
+    realizada_em = models.DateTimeField()
+    nota         = models.FloatField(null=True, blank=True)
+    # None = aguardando correção das questões abertas
+    aprovado     = models.BooleanField(null=True, blank=True)
+    origem       = models.CharField(max_length=10, default=ORIGEM_ACADEMY,
+                                    choices=[(ORIGEM_ACADEMY, 'Academy'), (ORIGEM_LEGADO, 'Academy antigo')])
+
+    class Meta:
+        verbose_name        = 'Tentativa de Avaliação'
+        verbose_name_plural = 'Tentativas de Avaliação'
+        ordering            = ['progresso', 'numero']
+
+    def __str__(self):
+        return f'{self.progresso} — tentativa {self.numero}'
+
+
+class RespostaTentativa(models.Model):
+    tentativa      = models.ForeignKey(TentativaAvaliacao, on_delete=models.CASCADE, related_name='respostas')
+    questao        = models.ForeignKey('courses.Question', on_delete=models.SET_NULL, null=True, blank=True,
+                                       related_name='respostas_registradas')
+    questao_texto  = models.TextField()
+    tipo           = models.CharField(max_length=20)            # multipla_escolha | aberta
+    opcao          = models.ForeignKey('courses.QuestionOption', on_delete=models.SET_NULL, null=True,
+                                       blank=True, related_name='respostas_registradas')
+    opcao_texto    = models.CharField(max_length=500, blank=True)  # alternativa marcada
+    resposta_texto = models.TextField(blank=True)                  # questão aberta
+    correta        = models.BooleanField(null=True, blank=True)    # None = aberta ainda não corrigida
+    pontos         = models.FloatField(null=True, blank=True)
+    peso           = models.FloatField(default=1.0)
+    ordem          = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        verbose_name        = 'Resposta da Tentativa'
+        verbose_name_plural = 'Respostas das Tentativas'
+        ordering            = ['tentativa', 'ordem']

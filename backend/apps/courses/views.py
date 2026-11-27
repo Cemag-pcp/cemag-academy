@@ -16,62 +16,59 @@ from apps.accounts.models import Cargo, Department
 
 class CourseViewSet(viewsets.ModelViewSet):
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
-    filterset_fields = ['publicado', 'obrigatorio', 'categoria']
+    filterset_fields = ['publicado', 'obrigatorio', 'categoria', 'criado_por']
     search_fields = ['titulo', 'descricao', 'categoria', 'tags']
     ordering_fields = ['titulo', 'criado_em', 'carga_horaria']
     ordering = ['-criado_em']
 
-    def get_queryset(self):
+    def _visiveis(self):
+        """Trilhas que o usuário pode ver (sem anotações nem prefetch)."""
         user = self.request.user
-        qs = Course.objects.select_related('avaliacao', 'criado_por').prefetch_related(
-            'modulos__aulas', 'colaboradores_alvo', 'drive_files'
-        )
-        
+        qs = Course.objects.all()
         if user.role in ('rh', 'gestor'):
-            return qs.all()
-        
-        # Colaboradores: filtrar cursos publicados
+            return qs
+        # Colaboradores: só as trilhas publicadas a que têm acesso (regra em visibilidade.py)
+        from .visibilidade import Visibilidade
         qs = qs.filter(publicado=True)
-        
-        # Buscar UUID do setor e do cargo do usuário (guardados por nome no User)
-        depto_id = None
-        if user.departamento:
-            depto = Department.objects.filter(nome=user.departamento).values_list('id', flat=True).first()
-            depto_id = str(depto) if depto else None
+        vis = Visibilidade(qs.prefetch_related('colaboradores_alvo'))
+        return qs.filter(id__in=[c.id for c in vis.cursos_de(user)])
 
-        cargo_id = None
-        if user.cargo:
-            cargo = Cargo.objects.filter(nome=user.cargo).values_list('id', flat=True).first()
-            cargo_id = str(cargo) if cargo else None
-
-        def publico_alvo(curso):
-            # Setores e cargos se combinam: com os dois preenchidos, o colaborador
-            # precisa estar num dos setores E ter um dos cargos
-            setores = curso.departamentos_alvo or []
-            cargos  = curso.cargos_alvo or []
-            if not setores and not cargos:
-                return False
-            return (
-                (not setores or depto_id in setores) and
-                (not cargos or cargo_id in cargos)
+    def get_queryset(self):
+        qs = self._visiveis().select_related('avaliacao', 'criado_por')
+        if self.action == 'list':
+            # Listagem paginada (cards): contagens numa consulta só, sem carregar aulas
+            from django.db.models import Count
+            return qs.annotate(
+                n_aulas=Count('modulos__aulas', distinct=True),
+                n_inscritos=Count('progressos', distinct=True),
             )
+        return qs.prefetch_related('modulos__aulas', 'colaboradores_alvo', 'drive_files')
 
-        # Filtrar cursos onde o colaborador tem acesso:
-        # - Atribuição direta OU
-        # - Setor/cargo no público-alvo OU
-        # - Role está em roles_alvo
-        curso_ids = []
-        for curso in qs:
-            tem_acesso = (
-                user in curso.colaboradores_alvo.all() or
-                publico_alvo(curso) or
-                (user.role and user.role in curso.roles_alvo)
-            )
-            
-            if tem_acesso:
-                curso_ids.append(curso.id)
-        
-        return qs.filter(id__in=curso_ids)
+    def list(self, request, *args, **kwargs):
+        qs = self.filter_queryset(self.get_queryset())
+        page = self.paginate_queryset(qs)
+        cursos = page if page is not None else list(qs)
+        # Progresso de quem está logado só para as trilhas desta página
+        from apps.progress.models import CourseProgress
+        meus = {p.curso_id: p for p in CourseProgress.objects.filter(
+            colaborador=request.user, curso_id__in=[c.id for c in cursos])}
+        ser = CourseListSerializer(cursos, many=True, context={**self.get_serializer_context(), 'meus_progressos': meus})
+        return self.get_paginated_response(ser.data) if page is not None else Response(ser.data)
+
+    @action(detail=False, methods=['get'], url_path='filtros')
+    def filtros(self, request):
+        """Opções dos filtros da tela (categorias e criadores das trilhas visíveis)."""
+        qs = self._visiveis()
+        categorias = sorted({c for c in qs.values_list('categoria', flat=True) if c})
+        criadores = sorted(
+            {(str(i), n) for i, n in qs.exclude(criado_por__isnull=True)
+             .values_list('criado_por_id', 'criado_por__nome')},
+            key=lambda x: x[1].lower(),
+        )
+        return Response({
+            'categorias': categorias,
+            'criadores': [{'id': i, 'nome': n} for i, n in criadores],
+        })
 
     def get_serializer_class(self):
         if self.action == 'list':
@@ -79,7 +76,7 @@ class CourseViewSet(viewsets.ModelViewSet):
         return CourseDetailSerializer
 
     def get_permissions(self):
-        if self.action in ('list', 'retrieve', 'drive_proxy', 'discussions'):
+        if self.action in ('list', 'retrieve', 'drive_proxy', 'discussions', 'filtros'):
             return [permissions.IsAuthenticated()]
         if self.action in ('update', 'partial_update', 'destroy'):
             return [IsRHOrOwnerGestor()]

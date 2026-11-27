@@ -1,7 +1,8 @@
 'use client'
 
 import { useState, useEffect, useCallback } from 'react'
-import { CheckCircle2, XCircle, MessageSquare, Clock, Users, ClipboardList } from 'lucide-react'
+import { CheckCircle2, XCircle, MessageSquare, Clock, Users, ClipboardList, ListChecks } from 'lucide-react'
+import { RespostasTentativasDialog } from '@/components/avaliacoes/respostas-tentativas-dialog'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -33,6 +34,7 @@ export function CursoRespostasPanel({ cursoId }: Props) {
   const [nota, setNota] = useState('0')
   const [feedback, setFeedback] = useState('')
   const [processing, setProcessing] = useState(false)
+  const [respostasDe, setRespostasDe] = useState<string | null>(null)
 
   // Filter to only this course
   const items = avaliacoes.filter(a => a.cursoId === cursoId)
@@ -143,6 +145,10 @@ export function CursoRespostasPanel({ cursoId }: Props) {
                       </div>
                     </div>
 
+                    <div className="flex items-center gap-1.5 flex-shrink-0">
+                    <Button size="sm" variant="ghost" className="gap-1.5 h-8 text-xs" onClick={() => setRespostasDe(av.id)}>
+                      <ListChecks className="w-3.5 h-3.5" /> Respostas
+                    </Button>
                     <Button
                       size="sm"
                       variant={isPendente ? 'default' : 'outline'}
@@ -156,6 +162,7 @@ export function CursoRespostasPanel({ cursoId }: Props) {
                       <MessageSquare className="w-3.5 h-3.5" />
                       {isPendente ? 'Avaliar' : 'Ver detalhes'}
                     </Button>
+                    </div>
                   </div>
 
                   {/* Preview da primeira resposta */}
@@ -244,6 +251,12 @@ export function CursoRespostasPanel({ cursoId }: Props) {
           )}
         </DialogContent>
       </Dialog>
+
+      <RespostasTentativasDialog
+        progressoId={respostasDe}
+        open={!!respostasDe}
+        onOpenChange={o => { if (!o) setRespostasDe(null) }}
+      />
     </>
   )
 }

@@ -175,10 +175,8 @@ class DashboardGestorView(APIView):
         today = date.today()
         sete_dias = today + timedelta(days=7)
 
-        equipe = User.objects.filter(
-            departamento=user.departamento,
-            role='colaborador',
-        )
+        # Equipe = liderados diretos (User.lider), a mesma regra da tela "Meu Time"
+        equipe = User.objects.filter(lider=user, status='ativo').order_by('nome')
         equipe_ids = list(equipe.values_list('id', flat=True))
 
         conclusoes_equipe = CourseProgress.objects.filter(
@@ -197,32 +195,23 @@ class DashboardGestorView(APIView):
             curso__prazo__gte=today,
         ).count()
 
-        # Progresso por membro
-        por_membro = {
-            row['colaborador_id']: row
-            for row in CourseProgress.objects.filter(colaborador_id__in=equipe_ids)
-            .values('colaborador_id')
-            .annotate(
-                total=Count('id'),
-                concluidos=Count('id', filter=Q(status='concluido')),
-                media=Avg('percentual'),
-            )
-        }
+        # Progresso por membro: mesma conta do "Meu Time" (todas as trilhas disponíveis
+        # para a pessoa, não só as que ela já começou)
+        from apps.accounts.time import MeuTimeViewSet
+        membros = list(equipe)
+        stats = MeuTimeViewSet._stats(membros)
 
         progresso_equipe = []
-        for membro in equipe:
-            row           = por_membro.get(membro.id, {})
-            total_p       = row.get('total', 0)
-            concluidos_p  = row.get('concluidos', 0)
-            media_perc    = round(row.get('media') or 0)
+        for membro in membros:
+            s = stats[membro.pk]
             progresso_equipe.append({
                 'id':          str(membro.id),
                 'nome':        membro.nome,
                 'cargo':       membro.cargo,
                 'status':      membro.status,
-                'media':       media_perc,
-                'concluidos':  concluidos_p,
-                'totalCursos': total_p,
+                'media':       s['percentual'] or 0,
+                'concluidos':  s['concluidas'],
+                'totalCursos': s['trilhas'],
             })
 
         # Avaliações pendentes com detalhe

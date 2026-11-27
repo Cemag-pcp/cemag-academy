@@ -1,7 +1,8 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { CheckCircle2, XCircle, MessageSquare, Clock, Filter, BookOpen, ChevronDown, ChevronRight, Users } from 'lucide-react'
+import { CheckCircle2, XCircle, MessageSquare, Clock, Filter, BookOpen, ChevronDown, ChevronRight, Users, ListChecks } from 'lucide-react'
+import { RespostasTentativasDialog } from '@/components/avaliacoes/respostas-tentativas-dialog'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -34,10 +35,12 @@ function CollaboratorRow({
   av,
   isReviewer,
   onSelect,
+  onRespostas,
 }: {
   av: AvaliacaoItem
   isReviewer: boolean
   onSelect: (av: AvaliacaoItem, nota: string, feedback: string) => void
+  onRespostas: (progressoId: string) => void
 }) {
   const st = getStatus(av)
   const cfg = statusConfig[st] ?? statusConfig.pendente
@@ -64,17 +67,22 @@ function CollaboratorRow({
         </div>
       </div>
 
-      {isReviewer && (
-        <Button
-          size="sm"
-          variant={isPendente ? 'default' : 'outline'}
-          className="flex-shrink-0 gap-1.5 h-8 text-xs"
-          onClick={() => onSelect(av, String(av.notaAvaliacao ?? 0), av.feedbackGestor)}
-        >
-          <MessageSquare className="w-3.5 h-3.5" />
-          {isPendente ? 'Avaliar' : 'Ver detalhes'}
+      <div className="flex items-center gap-1.5 flex-shrink-0">
+        <Button size="sm" variant="ghost" className="gap-1.5 h-8 text-xs" onClick={() => onRespostas(av.id)}>
+          <ListChecks className="w-3.5 h-3.5" /> Respostas
         </Button>
-      )}
+        {isReviewer && (
+          <Button
+            size="sm"
+            variant={isPendente ? 'default' : 'outline'}
+            className="flex-shrink-0 gap-1.5 h-8 text-xs"
+            onClick={() => onSelect(av, String(av.notaAvaliacao ?? 0), av.feedbackGestor)}
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            {isPendente ? 'Avaliar' : 'Ver detalhes'}
+          </Button>
+        )}
+      </div>
     </div>
   )
 }
@@ -89,10 +97,12 @@ function CourseCard({
   group,
   isReviewer,
   onSelect,
+  onRespostas,
 }: {
   group: CourseGroup
   isReviewer: boolean
   onSelect: (av: AvaliacaoItem, nota: string, feedback: string) => void
+  onRespostas: (progressoId: string) => void
 }) {
   const [expanded, setExpanded] = useState(true)
 
@@ -151,6 +161,7 @@ function CourseCard({
                 av={av}
                 isReviewer={isReviewer}
                 onSelect={onSelect}
+                onRespostas={onRespostas}
               />
             ))}
           </div>
@@ -165,6 +176,7 @@ export function AvaliacoesList({ abrirId }: { abrirId?: string } = {}) {
   const { avaliacoes, loading, reviewAvaliacao } = useAvaliacoes()
   const [filter, setFilter] = useState('pendente')
   const [selected, setSelected] = useState<AvaliacaoItem | null>(null)
+  const [respostasDe, setRespostasDe] = useState<string | null>(null)
   const [nota, setNota] = useState('0')
   const [feedback, setFeedback] = useState('')
   const [processing, setProcessing] = useState(false)
@@ -284,6 +296,7 @@ export function AvaliacoesList({ abrirId }: { abrirId?: string } = {}) {
               group={group}
               isReviewer={isReviewer}
               onSelect={handleSelect}
+              onRespostas={setRespostasDe}
             />
           ))}
         </div>
@@ -361,6 +374,12 @@ export function AvaliacoesList({ abrirId }: { abrirId?: string } = {}) {
           )}
         </DialogContent>
       </Dialog>
+
+      <RespostasTentativasDialog
+        progressoId={respostasDe}
+        open={!!respostasDe}
+        onOpenChange={o => { if (!o) setRespostasDe(null) }}
+      />
     </div>
   )
 }

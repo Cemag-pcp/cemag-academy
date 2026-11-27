@@ -44,6 +44,8 @@ LOCAL_APPS = [
     'apps.audit',
     'apps.dashboard',
     'apps.acervo',
+    'apps.eficacia',   # avaliação de eficácia do treinamento (chefia + RH)
+    'apps.legado',     # controle da migração do Academy antigo
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -110,11 +112,10 @@ if 'postgresql' in DATABASES['default']['ENGINE']:
 
 AUTH_USER_MODEL = 'accounts.User'
 
+# Senha a partir de 4 caracteres e pode ser só números: o padrão da empresa é usar a
+# matrícula. (Sem os validadores de "senha numérica" e "parecida com o login", que a recusariam.)
 AUTH_PASSWORD_VALIDATORS = [
-    {'NAME': 'django.contrib.auth.password_validation.UserAttributeSimilarityValidator'},
-    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator'},
-    {'NAME': 'django.contrib.auth.password_validation.CommonPasswordValidator'},
-    {'NAME': 'django.contrib.auth.password_validation.NumericPasswordValidator'},
+    {'NAME': 'django.contrib.auth.password_validation.MinimumLengthValidator', 'OPTIONS': {'min_length': 4}},
 ]
 
 # ── Internationalisation ───────────────────────────────────────────────────────

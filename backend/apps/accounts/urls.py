@@ -7,7 +7,10 @@ from .views import (
     UserViewSet, DepartmentViewSet, CargoViewSet,
 )
 
+from .time import MeuTimeViewSet
+
 router = DefaultRouter()
+router.register(r'meu-time',    MeuTimeViewSet,    basename='meu-time')
 router.register(r'users',       UserViewSet,       basename='user')
 router.register(r'departments', DepartmentViewSet, basename='department')
 router.register(r'cargos',      CargoViewSet,      basename='cargo')

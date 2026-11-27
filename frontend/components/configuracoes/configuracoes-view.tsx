@@ -92,8 +92,8 @@ export function ConfiguracoesView() {
       toast.error('Preencha todos os campos de senha.')
       return
     }
-    if (newPassword.length < 8) {
-      toast.error('A nova senha deve ter pelo menos 8 caracteres.')
+    if (newPassword.length < 4) {
+      toast.error('A nova senha deve ter pelo menos 4 caracteres.')
       return
     }
     if (newPassword !== confirmPassword) {
@@ -231,7 +231,7 @@ export function ConfiguracoesView() {
           <Card>
             <CardHeader>
               <CardTitle className="text-base">Alterar Senha</CardTitle>
-              <CardDescription>Escolha uma senha forte com pelo menos 8 caracteres.</CardDescription>
+              <CardDescription>A senha deve ter pelo menos 4 caracteres.</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
               <div>
@@ -256,7 +256,7 @@ export function ConfiguracoesView() {
                   onChange={e => setNewPassword(e.target.value)}
                   autoComplete="new-password"
                 />
-                <p className="text-xs text-muted-foreground mt-1">Mínimo de 8 caracteres.</p>
+                <p className="text-xs text-muted-foreground mt-1">Mínimo de 4 caracteres.</p>
               </div>
               <div>
                 <Label>Confirmar nova senha</Label>

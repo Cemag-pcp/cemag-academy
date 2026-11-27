@@ -67,12 +67,22 @@ class ChangePasswordView(generics.GenericAPIView):
 
 
 class UserViewSet(viewsets.ModelViewSet):
-    queryset = User.objects.select_related('permissions_obj').all()
+    queryset = User.objects.select_related('permissions_obj', 'lider').all()
     filter_backends = [DjangoFilterBackend, SearchFilter, OrderingFilter]
-    filterset_fields = ['role', 'status', 'departamento']
+    filterset_fields = ['role', 'status', 'departamento', 'lider']
     search_fields = ['matricula', 'nome', 'email', 'cargo', 'departamento']
     ordering_fields = ['nome', 'date_joined', 'data_admissao']
     ordering = ['nome']
+
+    @action(detail=False, methods=['get'], url_path='lideres')
+    def lideres(self, request):
+        """Quem pode ser escolhido como líder no cadastro: gestores e RH ativos."""
+        qs = User.objects.filter(role__in=('gestor', 'rh'), status='ativo').order_by('nome')
+        return Response([
+            {'id': str(u.pk), 'nome': u.nome, 'matricula': u.matricula,
+             'departamento': u.departamento, 'role': u.role}
+            for u in qs
+        ])
 
     @action(detail=False, methods=['get'], url_path='resumo')
     def resumo(self, request):

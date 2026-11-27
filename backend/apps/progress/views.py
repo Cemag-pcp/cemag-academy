@@ -5,7 +5,7 @@ from django.utils import timezone
 from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import OrderingFilter
 
-from .models import CourseProgress
+from .models import CourseProgress, TentativaAvaliacao, RespostaTentativa
 from .serializers import (
     CourseProgressSerializer,
     MarkLessonCompleteSerializer,
@@ -26,6 +26,35 @@ def _recalc_percentual(progress):
 
     concluidos = len(progress.aulas_completas) + len(progress.arquivos_drive_completos)
     progress.percentual = min((concluidos / total) * 100, 100.0)
+
+
+def _sequencia(curso):
+    """Etapas da trilha na ordem obrigatória: aulas (módulo a módulo), depois arquivos do Drive."""
+    etapas = [('aula', str(a.id), a.titulo) for a in
+              Lesson.objects.filter(modulo__curso=curso).order_by('modulo__ordem', 'modulo__id', 'ordem', 'id')]
+    etapas += [('drive', f.drive_id, f.name) for f in DriveFile.objects.filter(course=curso).order_by('order', 'name')]
+    return etapas
+
+
+def _etapa_anterior_pendente(progress, tipo, item_id):
+    """Título da primeira etapa anterior ainda não concluída (None = pode concluir esta)."""
+    feitas = {('aula', a) for a in progress.aulas_completas} | {('drive', d) for d in progress.arquivos_drive_completos}
+    for t, i, titulo in _sequencia(progress.curso):
+        if (t, i) == (tipo, item_id):
+            return None
+        if (t, i) not in feitas:
+            return titulo
+    return None
+
+
+def _bloquear_pulo(request, progress, tipo, item_id):
+    """Colaborador precisa seguir a ordem da trilha (RH/gestor podem revisar livremente)."""
+    if request.user.role in ('rh', 'gestor'):
+        return None
+    pendente = _etapa_anterior_pendente(progress, tipo, item_id)
+    if pendente:
+        return Response({'detail': f'Conclua antes a etapa anterior: "{pendente}".'}, status=400)
+    return None
 
 
 def _generate_certificate(progress):
@@ -57,7 +86,11 @@ def _generate_certificate(progress):
         
         progress.certificado_gerado = True
         progress.save()
-        
+
+        # Trilha concluída: abre a avaliação de eficácia (chefia + RH)
+        from apps.eficacia.models import criar_avaliacao_eficacia
+        criar_avaliacao_eficacia(progress.colaborador, curso)
+
         return True
     except Exception as e:
         print(f"Erro ao gerar certificado: {e}")
@@ -122,6 +155,49 @@ def _notify_student_review_result(progress, aprovado):
         return False
 
 
+def _registrar_tentativa(progress, questions, respostas, nota, aprovado):
+    """Grava o envio da prova com todas as respostas (histórico e "ver minhas respostas")."""
+    tentativa = TentativaAvaliacao.objects.create(
+        progresso=progress, numero=progress.tentativas_realizadas,
+        realizada_em=timezone.now(), nota=nota, aprovado=aprovado,
+    )
+    linhas = []
+    for i, q in enumerate(questions):
+        resposta = respostas.get(str(q.id))
+        r = RespostaTentativa(tentativa=tentativa, questao=q, questao_texto=q.texto, tipo=q.tipo,
+                              peso=q.peso, ordem=i)
+        if q.tipo == Question.Type.MULTIPLA_ESCOLHA:
+            opcoes = {str(o.id): o for o in q.opcoes.all()}
+            marcada = opcoes.get(str(resposta)) if resposta else None
+            r.opcao = marcada
+            r.opcao_texto = marcada.texto if marcada else ''
+            r.correta = bool(marcada and marcada.correta)
+            r.pontos = q.peso if r.correta else 0
+        else:
+            r.resposta_texto = resposta or ''
+            # aberta: pontos e acerto definidos na correção do gestor
+        linhas.append(r)
+    RespostaTentativa.objects.bulk_create(linhas)
+    return tentativa
+
+
+def _atualizar_ultima_tentativa(progress, pontos_abertas=None):
+    """Reflete a correção/decisão do gestor na tentativa mais recente."""
+    tentativa = progress.tentativas.order_by('-numero').first()
+    if not tentativa:
+        return
+    if pontos_abertas:
+        for r in tentativa.respostas.filter(tipo=Question.Type.ABERTA):
+            if str(r.questao_id) in pontos_abertas:
+                r.pontos = pontos_abertas[str(r.questao_id)]
+                r.correta = r.pontos >= r.peso
+                r.save(update_fields=['pontos', 'correta'])
+    tentativa.nota = progress.nota_avaliacao
+    if progress.status_avaliacao in (CourseProgress.EvaluationStatus.APROVADO, CourseProgress.EvaluationStatus.REPROVADO):
+        tentativa.aprovado = progress.status_avaliacao == CourseProgress.EvaluationStatus.APROVADO
+    tentativa.save(update_fields=['nota', 'aprovado'])
+
+
 class CourseProgressViewSet(viewsets.ModelViewSet):
     serializer_class = CourseProgressSerializer
     filter_backends = [DjangoFilterBackend, OrderingFilter]
@@ -131,8 +207,11 @@ class CourseProgressViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        if user.role in ('rh', 'gestor'):
+        if user.role == 'rh':
             return CourseProgress.objects.select_related('colaborador', 'curso').all()
+        if user.role == 'gestor':
+            # Desativado não aparece para o gestor (o RH continua vendo o histórico)
+            return CourseProgress.objects.select_related('colaborador', 'curso').filter(colaborador__status='ativo')
         return CourseProgress.objects.filter(colaborador=user).select_related('curso')
 
     def get_permissions(self):
@@ -154,6 +233,10 @@ class CourseProgressViewSet(viewsets.ModelViewSet):
 
         aula_id = str(serializer.validated_data['aula_id'])
         tempo   = serializer.validated_data['tempo_gasto']
+
+        bloqueio = _bloquear_pulo(request, progress, 'aula', aula_id)
+        if bloqueio:
+            return bloqueio
 
         if aula_id not in progress.aulas_completas:
             progress.aulas_completas.append(aula_id)
@@ -191,6 +274,10 @@ class CourseProgressViewSet(viewsets.ModelViewSet):
         drive_id = str(request.data.get('drive_id', '')).strip()
         if not drive_id:
             return Response({'detail': 'drive_id é obrigatório.'}, status=400)
+
+        bloqueio = _bloquear_pulo(request, progress, 'drive', drive_id)
+        if bloqueio:
+            return bloqueio
 
         if drive_id not in progress.arquivos_drive_completos:
             progress.arquivos_drive_completos.append(drive_id)
@@ -256,6 +343,7 @@ class CourseProgressViewSet(viewsets.ModelViewSet):
             progress.status = CourseProgress.Status.REPROVADO
             progress.respostas_abertas = []
             progress.save()
+            _registrar_tentativa(progress, questions, {}, 0, False)
             return Response(CourseProgressSerializer(progress).data)
 
         total_weight = sum(q.peso for q in questions)
@@ -290,7 +378,8 @@ class CourseProgressViewSet(viewsets.ModelViewSet):
             progress.status_avaliacao = CourseProgress.EvaluationStatus.PENDENTE
             progress.status = CourseProgress.Status.EM_ANDAMENTO
             progress.save()
-            
+            _registrar_tentativa(progress, questions, respostas, progress.nota_avaliacao, None)
+
             # Criar notificação para o criador do curso
             _create_review_notification(progress)
             
@@ -307,6 +396,7 @@ class CourseProgressViewSet(viewsets.ModelViewSet):
             CourseProgress.EvaluationStatus.APROVADO if aprovado
             else CourseProgress.EvaluationStatus.REPROVADO
         )
+        _registrar_tentativa(progress, questions, respostas, progress.nota_avaliacao, aprovado)
 
         if aprovado:
             progress.status = CourseProgress.Status.CONCLUIDO
@@ -320,6 +410,51 @@ class CourseProgressViewSet(viewsets.ModelViewSet):
 
         progress.save()
         return Response(CourseProgressSerializer(progress).data)
+
+    @action(detail=True, methods=['get'], url_path='tentativas')
+    def tentativas(self, request, pk=None):
+        """
+        Histórico das provas com as respostas marcadas. O colaborador só vê o gabarito
+        (qual alternativa era a correta) depois de aprovado; RH e gestor sempre veem.
+        """
+        progress = self.get_object()
+        gabarito = (request.user.role in ('rh', 'gestor')
+                    or progress.status_avaliacao == CourseProgress.EvaluationStatus.APROVADO)
+        tentativas = (progress.tentativas.order_by('-numero')
+                      .prefetch_related('respostas__questao__opcoes'))
+        saida = []
+        for t in tentativas:
+            respostas = []
+            for r in t.respostas.all():
+                opcoes = []
+                if r.tipo == Question.Type.MULTIPLA_ESCOLHA:
+                    atuais = list(r.questao.opcoes.all()) if r.questao else []
+                    if atuais:
+                        for o in atuais:
+                            item = {'texto': o.texto, 'marcada': o.id == r.opcao_id}
+                            if gabarito:
+                                item['correta'] = o.correta
+                            opcoes.append(item)
+                    elif r.opcao_texto:
+                        # questão apagada depois: mostra só a alternativa marcada (texto guardado)
+                        opcoes.append({'texto': r.opcao_texto, 'marcada': True,
+                                       **({'correta': bool(r.correta)} if gabarito else {})})
+                respostas.append({
+                    'questao_texto': r.questao_texto, 'tipo': r.tipo, 'opcoes': opcoes,
+                    'respondida': bool(r.opcao_id or r.opcao_texto or r.resposta_texto),
+                    'resposta_texto': r.resposta_texto, 'acertou': r.correta,
+                    'pontos': r.pontos, 'peso': r.peso,
+                })
+            saida.append({
+                'numero': t.numero, 'realizada_em': t.realizada_em, 'nota': t.nota,
+                'aprovado': t.aprovado, 'origem': t.origem, 'respostas': respostas,
+            })
+        return Response({
+            'mostrar_gabarito': gabarito,
+            'colaborador_nome': progress.colaborador.nome,
+            'curso_titulo': progress.curso.titulo,
+            'tentativas': saida,
+        })
 
     @action(detail=True, methods=['patch'], url_path='feedback', permission_classes=[IsRHOrGestor])
     def feedback(self, request, pk=None):
@@ -414,4 +549,8 @@ class CourseProgressViewSet(viewsets.ModelViewSet):
                 pass
 
         progress.save()
+        if respostas_abertas_avaliadas or novo_status in ('aprovado', 'reprovado') or nova_nota is not None:
+            pontos = {str(r.get('questao_id')): r.get('pontos_recebidos') or 0
+                      for r in (respostas_abertas_avaliadas or [])}
+            _atualizar_ultima_tentativa(progress, pontos)
         return Response(CourseProgressSerializer(progress).data)

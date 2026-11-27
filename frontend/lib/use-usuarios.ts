@@ -16,6 +16,8 @@ export function mapUser(raw: any): User {
     status: raw.status ?? 'ativo',
     avatar: raw.avatar ?? null,
     dataAdmissao: raw.data_admissao ?? raw.date_joined ?? '',
+    liderId: raw.lider ? String(raw.lider) : null,
+    liderNome: raw.lider_nome ?? '',
     cursosAtribuidos: [],
     cursosCompletos: [],
     permissions: raw.permissions ?? {},
@@ -30,6 +32,16 @@ export interface UsuarioFormData {
   departamento: string
   role: Role
   password?: string
+  /** id do líder ('' = sem líder) */
+  lider?: string
+}
+
+export interface LiderOpcao {
+  id: string
+  nome: string
+  matricula: string
+  departamento: string
+  role: Role
 }
 
 export interface ApiDepartment {
@@ -50,6 +62,11 @@ export interface ResumoUsuarios {
 export function useUsuarios() {
   const [departments, setDepartments] = useState<ApiDepartment[]>([])
   const [resumo, setResumo] = useState<ResumoUsuarios>({ total: 0, ativos: 0, inativos: 0 })
+  const [lideres, setLideres] = useState<LiderOpcao[]>([])
+
+  const loadLideres = useCallback(async () => {
+    try { setLideres(await api.get<LiderOpcao[]>('/auth/users/lideres/')) } catch { setLideres([]) }
+  }, [])
 
   const loadResumo = useCallback(async () => {
     try {
@@ -61,13 +78,14 @@ export function useUsuarios() {
 
   useEffect(() => {
     loadResumo()
+    loadLideres()
     api.get<any>('/auth/departments/?page_size=500&ordering=nome')
       .then(res => {
         const deps: any[] = res?.results ?? res ?? []
         setDepartments(deps.map(d => ({ id: String(d.id), nome: d.nome })))
       })
       .catch(() => setDepartments([]))
-  }, [loadResumo])
+  }, [loadResumo, loadLideres])
 
   async function createUsuario(form: UsuarioFormData) {
     const raw = await api.post<any>('/auth/users/', {
@@ -79,8 +97,10 @@ export function useUsuarios() {
       role: form.role,
       status: 'ativo',
       password: form.password ?? 'cemag2025',
+      lider: form.lider || null,
     })
     loadResumo()
+    if (form.role !== 'colaborador') loadLideres()
     return mapUser(raw)
   }
 
@@ -90,7 +110,9 @@ export function useUsuarios() {
       cargo: form.cargo,
       departamento: form.departamento,
       role: form.role,
+      ...(form.lider !== undefined ? { lider: form.lider || null } : {}),
     })
+    loadLideres()
     return mapUser(raw)
   }
 
@@ -100,5 +122,5 @@ export function useUsuarios() {
     return mapUser(raw)
   }
 
-  return { departments, resumo, createUsuario, updateUsuario, toggleStatus }
+  return { departments, resumo, lideres, createUsuario, updateUsuario, toggleStatus }
 }

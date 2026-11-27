@@ -1,13 +1,15 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import {
   ArrowLeft, CheckCircle2, Circle, Play, FileText, Image as ImageIcon,
   FileSpreadsheet, Video, Clock, Users, Award, ChevronDown, ChevronRight,
   Star, MessageSquare, BookOpen, CloudIcon, ExternalLink, File, AlertTriangle,
-  X, XCircle, ShieldAlert, ClipboardList, Loader2
+  X, XCircle, ShieldAlert, ClipboardList, Loader2, ListChecks, Maximize2, ChevronLeft,
+  PanelLeftClose, PanelLeftOpen, Lock, Info,
 } from 'lucide-react'
+import { RespostasTentativasDialog } from '@/components/avaliacoes/respostas-tentativas-dialog'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Progress } from '@/components/ui/progress'
@@ -23,7 +25,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { toast } from 'sonner'
-import type { Lesson, DriveFile } from '@/lib/types'
+import type { Course, Lesson, DriveFile } from '@/lib/types'
 import { useCursoDetail } from '@/lib/use-cursos'
 import { useAuth } from '@/lib/auth-context'
 import { usePageTitle } from '@/lib/page-title'
@@ -185,6 +187,10 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
 
   const [driveMode, setDriveMode] = useState(false)
   const [respostasMode, setRespostasMode] = useState(false)
+  const [verRespostas, setVerRespostas] = useState(false)
+  const [foco, setFoco] = useState(false)
+  // Abertura da trilha (descrição + visão geral dos módulos) antes do primeiro material
+  const [apresentacao, setApresentacao] = useState(true)
 
   const [selectedLesson, setSelectedLesson] = useState<Lesson | null>(null)
   const [completedLessons, setCompletedLessons] = useState<Set<string>>(new Set())
@@ -213,6 +219,19 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
     window.addEventListener('beforeunload', handler)
     return () => window.removeEventListener('beforeunload', handler)
   }, [avaliando])
+
+  // Modo foco: Esc sai, e a página de trás não rola
+  useEffect(() => {
+    if (!foco) return
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setFoco(false) }
+    const overflow = document.body.style.overflow
+    document.body.style.overflow = 'hidden'
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      document.body.style.overflow = overflow
+    }
+  }, [foco])
 
   async function handleExitAvaliacao() {
     // Saída sem finalizar → conta como tentativa com nota 0
@@ -243,6 +262,7 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
 
   // Sync completed lessons and initial state when data loads
   useEffect(() => {
+    setApresentacao(true)
     if (curso && curso.modulos.length > 0) {
       setSelectedLesson(curso.modulos[0]?.aulas[0] ?? null)
       setOpenModules(new Set([curso.modulos[0]?.id]))
@@ -277,6 +297,37 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
   const percentual = totalItens > 0
     ? Math.round(((completedLessons.size + completedDriveFiles.size) / totalItens) * 100)
     : 0
+
+  // ── Sequência obrigatória ──────────────────────────────────────────────────
+  // Aulas na ordem dos módulos, depois os arquivos do Drive. O colaborador só abre
+  // uma etapa depois de concluir todas as anteriores (o servidor confere também).
+  // RH e gestor navegam livremente para revisar o conteúdo.
+  const etapas: ({ tipo: 'aula'; aula: Lesson; key: string } | { tipo: 'drive'; file: DriveFile; key: string })[] = [
+    ...curso.modulos.flatMap(m => m.aulas.map(aula => ({ tipo: 'aula' as const, aula, key: `a-${aula.id}` }))),
+    ...(curso.driveFiles ?? []).map(file => ({ tipo: 'drive' as const, file, key: `d-${file.drive_id}` })),
+  ]
+  const etapaConcluida = (e: (typeof etapas)[number]) =>
+    e.tipo === 'aula' ? completedLessons.has(e.aula.id) : completedDriveFiles.has(e.file.drive_id)
+  const primeiraPendente = etapas.findIndex(e => !etapaConcluida(e))
+  const liberada = (key: string) => {
+    if (isAdmin) return true
+    const i = etapas.findIndex(e => e.key === key)
+    return i >= 0 && (primeiraPendente === -1 || i <= primeiraPendente)
+  }
+  const MSG_BLOQUEIO = 'Conclua a etapa anterior para liberar esta.'
+
+  function abrirEtapa(e: (typeof etapas)[number]) {
+    if (!liberada(e.key)) { toast.info(MSG_BLOQUEIO); return }
+    setApresentacao(false)
+    if (e.tipo === 'aula') { setSelectedDriveFile(null); setSelectedLesson(e.aula) }
+    else { setSelectedLesson(null); setSelectedDriveFile(e.file) }
+  }
+
+  /** "Começar"/"Continuar": abre a primeira etapa ainda não concluída. */
+  function continuarTrilha() {
+    const e = etapas[primeiraPendente === -1 ? 0 : primeiraPendente]
+    if (e) abrirEtapa(e)
+  }
 
   async function toggleLesson(id: string) {
     const wasCompleted = completedLessons.has(id)
@@ -397,6 +448,11 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
             <span className="text-xs text-muted-foreground">{percentual}% concluído</span>
           </div>
         </div>
+        {!avaliando && curso.avaliacao && progresso?.progressId && (progresso.tentativasRealizadas ?? 0) > 0 && (
+          <Button size="sm" variant="outline" className="flex-shrink-0 gap-1.5 text-xs" onClick={() => setVerRespostas(true)}>
+            <ListChecks className="w-3.5 h-3.5" /> Minhas respostas
+          </Button>
+        )}
         {percentual === 100 && !avaliando && curso.avaliacao && (() => {
           const st = progresso?.statusAvaliacao
           const tentativasUsadas = progresso?.tentativasRealizadas ?? 0
@@ -439,6 +495,12 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
             <CheckCircle2 className="w-3.5 h-3.5" /> Concluído
           </Badge>
         )}
+        {!avaliando && !respostasMode && !driveMode && !apresentacao && (selectedLesson || selectedDriveFile) && (
+          <Button size="sm" variant="outline" className="flex-shrink-0 gap-1.5" onClick={() => setFoco(true)}
+                  title="Mostrar só o material, em tela cheia (Esc para sair)">
+            <Maximize2 className="h-4 w-4" /> Modo foco
+          </Button>
+        )}
         {(user?.role === 'rh' || user?.role === 'gestor') && curso.avaliacao && (
           <Button
             size="sm"
@@ -467,6 +529,17 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
         {/* Sidebar do curso — módulos/aulas + materiais */}
         <div className="w-72 flex-shrink-0 border-r border-border overflow-y-auto bg-muted/20">
           <div className="p-3 space-y-1">
+            <button
+              type="button"
+              onClick={() => { setApresentacao(true); setDriveMode(false); setRespostasMode(false) }}
+              className={cn(
+                'w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-left text-xs font-semibold transition-colors',
+                apresentacao && !driveMode && !respostasMode ? 'bg-primary text-primary-foreground' : 'hover:bg-muted/60',
+              )}
+            >
+              <Info className="w-3.5 h-3.5 flex-shrink-0" />
+              <span className="flex-1 truncate">Apresentação da trilha</span>
+            </button>
             {curso.modulos.map((modulo) => (
               <Collapsible key={modulo.id} open={openModules.has(modulo.id)}>
                 <CollapsibleTrigger
@@ -487,19 +560,26 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
                     {modulo.aulas.map(aula => {
                       const Icon = LESSON_ICONS[aula.tipo] ?? BookOpen
                       const done = completedLessons.has(aula.id)
-                      const isSelected = selectedLesson?.id === aula.id
+                      const isSelected = !apresentacao && selectedLesson?.id === aula.id
+                      const travada = !liberada(`a-${aula.id}`)
                       return (
                         <div key={aula.id}>
                           <button
-                            onClick={() => { setSelectedLesson(aula); setSelectedDriveFile(null) }}
+                            onClick={() => abrirEtapa({ tipo: 'aula', aula, key: `a-${aula.id}` })}
+                            aria-disabled={travada}
+                            title={travada ? MSG_BLOQUEIO : undefined}
                             className={cn(
                               'w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all text-xs',
-                              isSelected ? 'bg-primary text-primary-foreground' : 'hover:bg-muted/60 text-foreground/80'
+                              isSelected ? 'bg-primary text-primary-foreground'
+                                : travada ? 'text-muted-foreground/60 cursor-not-allowed'
+                                : 'hover:bg-muted/60 text-foreground/80'
                             )}
                           >
                             {done
                               ? <CheckCircle2 className={cn('w-3.5 h-3.5 flex-shrink-0', isSelected ? 'text-primary-foreground' : 'text-success')} />
-                              : <Icon className={cn('w-3.5 h-3.5 flex-shrink-0', isSelected ? 'text-primary-foreground' : 'text-muted-foreground')} />
+                              : travada
+                                ? <Lock className="w-3.5 h-3.5 flex-shrink-0" />
+                                : <Icon className={cn('w-3.5 h-3.5 flex-shrink-0', isSelected ? 'text-primary-foreground' : 'text-muted-foreground')} />
                             }
                             <span className="truncate flex-1">{aula.titulo}</span>
                             <span className={cn('flex-shrink-0 text-[10px]', isSelected ? 'text-primary-foreground/70' : 'text-muted-foreground')}>
@@ -542,22 +622,29 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
                       const Icon = DRIVE_CATEGORY_ICONS[f.category] ?? File
                       const colorClass = DRIVE_CATEGORY_COLORS[f.category] ?? DRIVE_CATEGORY_COLORS.other
                       const label = DRIVE_CATEGORY_LABELS[f.category] ?? 'Arquivo'
-                      const isSelected = selectedDriveFile?.id === f.id
+                      const isSelected = !apresentacao && selectedDriveFile?.id === f.id
                       const canPreview = ['video', 'pdf', 'image', 'sheet', 'doc', 'slide'].includes(f.category)
+                      const travada = !liberada(`d-${f.drive_id}`)
                       return (
                         <button
                           key={f.id}
-                          onClick={() => { setSelectedDriveFile(f); setSelectedLesson(null) }}
+                          onClick={() => abrirEtapa({ tipo: 'drive', file: f, key: `d-${f.drive_id}` })}
+                          aria-disabled={travada}
+                          title={travada ? MSG_BLOQUEIO : undefined}
                           className={cn(
                             'w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-left transition-all text-xs',
-                            isSelected ? 'bg-primary text-primary-foreground' : 'hover:bg-muted/60 text-foreground/80'
+                            isSelected ? 'bg-primary text-primary-foreground'
+                              : travada ? 'text-muted-foreground/60 cursor-not-allowed'
+                              : 'hover:bg-muted/60 text-foreground/80'
                           )}
                         >
                           <div className={cn('w-6 h-6 rounded-md flex items-center justify-center flex-shrink-0',
-                            isSelected ? 'bg-primary-foreground/20' : colorClass)}>
+                            isSelected ? 'bg-primary-foreground/20' : travada ? 'bg-muted' : colorClass)}>
                             {completedDriveFiles.has(f.drive_id)
                               ? <CheckCircle2 className={cn('w-3 h-3', isSelected ? 'text-primary-foreground' : 'text-success')} />
-                              : <Icon className={cn('w-3 h-3', isSelected ? 'text-primary-foreground' : '')} />
+                              : travada
+                                ? <Lock className="w-3 h-3" />
+                                : <Icon className={cn('w-3 h-3', isSelected ? 'text-primary-foreground' : '')} />
                             }
                           </div>
                           <div className="flex-1 min-w-0">
@@ -627,6 +714,16 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
               </div>
               <DriveSyncPanel courseId={cursoId} />
             </div>
+          ) : apresentacao ? (
+            <ApresentacaoTrilha
+              curso={curso}
+              percentual={percentual}
+              concluidas={etapas.filter(etapaConcluida).length}
+              totalEtapas={etapas.length}
+              completedLessons={completedLessons}
+              sequencial={!isAdmin}
+              onComecar={continuarTrilha}
+            />
           ) : selectedDriveFile ? (
             <div className="p-6 max-w-6xl mx-auto">
               <div className="mb-4">
@@ -1102,6 +1199,322 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
           </div>
         </DialogContent>
       </Dialog>
+
+      <RespostasTentativasDialog
+        progressoId={progresso?.progressId ?? null}
+        open={verRespostas}
+        onOpenChange={setVerRespostas}
+        proprio
+      />
+
+      {foco && (() => {
+        // Mesma sequência obrigatória da trilha (etapas), com as mesmas travas
+        const itens = etapas
+        const idx = itens.findIndex(i =>
+          i.tipo === 'aula' ? i.aula.id === selectedLesson?.id && !selectedDriveFile : i.file.drive_id === selectedDriveFile?.drive_id)
+        const atual = itens[idx]
+        if (!atual) return null
+        const irPara = (i: number) => { const item = itens[i]; if (item) abrirEtapa(item) }
+        const proximoLiberado = idx < itens.length - 1 && liberada(itens[idx + 1].key)
+        const concluido = atual.tipo === 'aula' ? completedLessons.has(atual.aula.id) : completedDriveFiles.has(atual.file.drive_id)
+        const titulo = atual.tipo === 'aula' ? atual.aula.titulo : atual.file.name
+        // Sumário da coluna esquerda: módulos com as aulas, e os arquivos do Drive no fim
+        let n = 0
+        const sumario: GrupoFoco[] = curso.modulos.map(m => ({
+          titulo: m.titulo,
+          itens: m.aulas.map(aula => {
+            const i = n++
+            return {
+              key: `a-${aula.id}`, titulo: aula.titulo, icon: LESSON_ICONS[aula.tipo] ?? BookOpen,
+              concluido: completedLessons.has(aula.id), atual: i === idx, travado: !liberada(`a-${aula.id}`), onClick: () => irPara(i),
+            }
+          }),
+        }))
+        if (curso.driveFiles?.length) {
+          sumario.push({
+            titulo: 'Arquivos do Drive',
+            itens: curso.driveFiles.map(f => {
+              const i = n++
+              return {
+                key: `d-${f.drive_id}`, titulo: f.name, icon: DRIVE_CATEGORY_ICONS[f.category] ?? File,
+                concluido: completedDriveFiles.has(f.drive_id), atual: i === idx, travado: !liberada(`d-${f.drive_id}`), onClick: () => irPara(i),
+              }
+            }),
+          })
+        }
+        return (
+          <ModoFoco
+            titulo={titulo}
+            trilha={curso.titulo}
+            sumario={sumario}
+            concluidos={completedLessons.size + completedDriveFiles.size}
+            posicao={idx + 1}
+            total={itens.length}
+            concluido={concluido}
+            onAnterior={idx > 0 ? () => irPara(idx - 1) : undefined}
+            onProximo={proximoLiberado ? () => irPara(idx + 1) : undefined}
+            dicaProximo={idx < itens.length - 1 && !proximoLiberado ? 'Marque este material como concluído para liberar o próximo.' : undefined}
+            onConcluir={() => (atual.tipo === 'aula' ? toggleLesson(atual.aula.id) : toggleDriveFile(atual.file.drive_id))}
+            onSair={() => setFoco(false)}
+          >
+            {atual.tipo === 'aula'
+              ? <ConteudoAulaFoco aula={atual.aula} />
+              : <DriveFileViewer file={atual.file} />}
+          </ModoFoco>
+        )
+      })()}
+    </div>
+  )
+}
+
+// ── Apresentação da trilha ───────────────────────────────────────────────────
+
+/** Abertura da trilha: descrição, dados principais e visão geral dos módulos. */
+function ApresentacaoTrilha({
+  curso, percentual, concluidas, totalEtapas, completedLessons, sequencial, onComecar,
+}: {
+  curso: Course
+  percentual: number
+  concluidas: number
+  totalEtapas: number
+  completedLessons: Set<string>
+  sequencial: boolean
+  onComecar: () => void
+}) {
+  const totalAulas = curso.modulos.reduce((acc, m) => acc + m.aulas.length, 0)
+  const rotulo = totalEtapas === 0 ? null
+    : concluidas === 0 ? 'Começar a trilha'
+    : concluidas >= totalEtapas ? 'Rever a trilha'
+    : 'Continuar de onde parei'
+
+  return (
+    <div className="p-6 max-w-4xl mx-auto space-y-6">
+      <div className="space-y-3">
+        <p className="text-xs font-semibold text-primary uppercase tracking-wide">Apresentação da trilha</p>
+        <h2 className="text-2xl font-bold leading-tight">{curso.titulo}</h2>
+        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          {curso.cargaHoraria > 0 && <span className="inline-flex items-center gap-1"><Clock className="w-3.5 h-3.5" />{curso.cargaHoraria} h</span>}
+          <span className="inline-flex items-center gap-1"><BookOpen className="w-3.5 h-3.5" />{curso.modulos.length} módulo(s) · {totalAulas} aula(s)</span>
+          {(curso.driveFiles?.length ?? 0) > 0 && <span className="inline-flex items-center gap-1"><CloudIcon className="w-3.5 h-3.5" />{curso.driveFiles!.length} material(is) do Drive</span>}
+          {curso.avaliacao && <span className="inline-flex items-center gap-1"><Award className="w-3.5 h-3.5" />Avaliação final</span>}
+          {curso.criadoPorNome && <span>Criada por {curso.criadoPorNome}</span>}
+          {curso.instrutor && <span>Instrutor: {curso.instrutor}</span>}
+        </div>
+      </div>
+
+      {curso.descricao ? (
+        <div className="rounded-xl border bg-card p-5 text-sm leading-relaxed whitespace-pre-line">{curso.descricao}</div>
+      ) : (
+        <p className="text-sm text-muted-foreground">Esta trilha ainda não tem descrição.</p>
+      )}
+
+      {rotulo && (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button onClick={onComecar} className="gap-2">
+            <Play className="w-4 h-4" /> {rotulo}
+          </Button>
+          {concluidas > 0 && (
+            <span className="text-xs text-muted-foreground">{concluidas} de {totalEtapas} etapa(s) concluída(s) · {percentual}%</span>
+          )}
+        </div>
+      )}
+
+      {curso.modulos.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="text-sm font-semibold">O que você vai ver</h3>
+          <ol className="rounded-xl border divide-y divide-border">
+            {curso.modulos.map((m, i) => {
+              const feitas = m.aulas.filter(a => completedLessons.has(a.id)).length
+              return (
+                <li key={m.id} className="flex items-start gap-3 p-4">
+                  <span className={cn('w-7 h-7 rounded-full flex items-center justify-center text-xs font-semibold flex-shrink-0',
+                    feitas === m.aulas.length && m.aulas.length > 0 ? 'bg-success/15 text-success' : 'bg-primary/10 text-primary')}>
+                    {feitas === m.aulas.length && m.aulas.length > 0 ? <CheckCircle2 className="w-4 h-4" /> : i + 1}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium">{m.titulo}</p>
+                    {m.descricao && <p className="text-xs text-muted-foreground mt-0.5 whitespace-pre-line">{m.descricao}</p>}
+                  </div>
+                  <span className="text-xs text-muted-foreground flex-shrink-0">{feitas}/{m.aulas.length} aula(s)</span>
+                </li>
+              )
+            })}
+          </ol>
+        </div>
+      )}
+
+      {sequencial && totalEtapas > 1 && (
+        <p className="flex items-start gap-2 text-xs text-muted-foreground rounded-md border bg-muted/30 p-3">
+          <Lock className="w-3.5 h-3.5 mt-0.5 flex-shrink-0" />
+          As etapas são liberadas em sequência: conclua cada material para abrir o próximo.
+          {curso.avaliacao && ' A avaliação final abre quando todas as etapas estiverem concluídas.'}
+        </p>
+      )}
+    </div>
+  )
+}
+
+// ── Modo foco ────────────────────────────────────────────────────────────────
+
+interface ItemFoco {
+  key: string
+  titulo: string
+  icon: React.ElementType
+  concluido: boolean
+  atual: boolean
+  travado?: boolean
+  onClick: () => void
+}
+interface GrupoFoco { titulo: string; itens: ItemFoco[] }
+
+/** Coluna esquerda do modo foco: módulos e materiais, com o atual destacado. */
+function SumarioFoco({ grupos, concluidos, total }: { grupos: GrupoFoco[]; concluidos: number; total: number }) {
+  const atualRef = useRef<HTMLButtonElement | null>(null)
+  const chaveAtual = grupos.flatMap(g => g.itens).find(i => i.atual)?.key
+  // Mantém o material atual visível na coluna ao avançar/voltar
+  useEffect(() => { atualRef.current?.scrollIntoView({ block: 'nearest' }) }, [chaveAtual])
+
+  return (
+    <aside className="w-72 flex-shrink-0 border-r border-border bg-card flex flex-col min-h-0">
+      <div className="px-4 py-3 border-b border-border">
+        <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Conteúdo da trilha</p>
+        <div className="flex items-center gap-2 mt-2">
+          <Progress value={total ? (concluidos / total) * 100 : 0} className="h-1.5 flex-1" />
+          <span className="text-[11px] text-muted-foreground">{concluidos}/{total}</span>
+        </div>
+      </div>
+      <nav className="flex-1 min-h-0 overflow-y-auto py-2">
+        {grupos.map((g, gi) => (
+          <div key={gi} className="mb-2">
+            <p className="px-4 py-1.5 text-[11px] font-semibold text-muted-foreground uppercase tracking-wide truncate" title={g.titulo}>
+              {g.titulo}
+            </p>
+            {g.itens.map(item => {
+              const Icon = item.icon
+              return (
+                <button
+                  key={item.key}
+                  ref={item.atual ? atualRef : undefined}
+                  type="button"
+                  onClick={item.onClick}
+                  aria-current={item.atual ? 'true' : undefined}
+                  aria-disabled={item.travado}
+                  title={item.travado ? 'Conclua a etapa anterior para liberar esta.' : undefined}
+                  className={cn(
+                    'w-full flex items-start gap-2 px-4 py-2 text-left text-sm transition-colors',
+                    item.atual ? 'bg-primary/10 text-primary font-medium border-l-2 border-primary'
+                      : item.travado ? 'text-muted-foreground/60 cursor-not-allowed border-l-2 border-transparent'
+                      : 'hover:bg-muted/60 border-l-2 border-transparent',
+                  )}
+                >
+                  {item.concluido
+                    ? <CheckCircle2 className="w-4 h-4 mt-0.5 flex-shrink-0 text-success" />
+                    : item.travado
+                      ? <Lock className="w-4 h-4 mt-0.5 flex-shrink-0" />
+                      : <Icon className="w-4 h-4 mt-0.5 flex-shrink-0 text-muted-foreground" />}
+                  <span className="line-clamp-2">{item.titulo}</span>
+                </button>
+              )
+            })}
+          </div>
+        ))}
+      </nav>
+    </aside>
+  )
+}
+
+/** Tela cheia só com o material: barra fina no topo, sumário à esquerda e o conteúdo ocupando o resto. */
+function ModoFoco({
+  titulo, trilha, sumario, concluidos, posicao, total, concluido, onAnterior, onProximo, dicaProximo, onConcluir, onSair, children,
+}: {
+  titulo: string
+  trilha: string
+  sumario: GrupoFoco[]
+  concluidos: number
+  posicao: number
+  total: number
+  concluido: boolean
+  onAnterior?: () => void
+  onProximo?: () => void
+  /** Por que o "Próximo" está bloqueado (sequência obrigatória) */
+  dicaProximo?: string
+  onConcluir: () => void
+  onSair: () => void
+  children: React.ReactNode
+}) {
+  // Coluna aberta por padrão em telas largas; no celular começa recolhida
+  const [sumarioAberto, setSumarioAberto] = useState(() => typeof window === 'undefined' || window.innerWidth >= 1024)
+
+  return (
+    <div className="fixed inset-0 z-50 flex flex-col bg-background" role="dialog" aria-modal="true" aria-label={`Modo foco: ${titulo}`}>
+      {/* Os visualizadores têm altura fixa na tela normal; aqui eles ocupam todo o espaço */}
+      <style>{`
+        #modo-foco-conteudo iframe { width: 100% !important; height: 100% !important; min-height: 0 !important; border: 0; }
+        #modo-foco-conteudo img, #modo-foco-conteudo video { max-height: 100% !important; max-width: 100%; object-fit: contain; }
+        #modo-foco-conteudo > * { height: 100%; }
+        #modo-foco-conteudo > * > * { height: 100%; }
+      `}</style>
+      <div className="flex items-center gap-2 px-3 h-14 border-b border-border bg-card flex-shrink-0">
+        <Button size="sm" variant="ghost" onClick={() => setSumarioAberto(v => !v)}
+                title={sumarioAberto ? 'Esconder o conteúdo da trilha' : 'Mostrar o conteúdo da trilha'}>
+          {sumarioAberto ? <PanelLeftClose className="w-4 h-4" /> : <PanelLeftOpen className="w-4 h-4" />}
+        </Button>
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-semibold truncate">{titulo}</p>
+          <p className="text-[11px] text-muted-foreground truncate">{trilha} · {posicao} de {total}</p>
+        </div>
+        <Button size="sm" variant="ghost" onClick={onAnterior} disabled={!onAnterior} title="Material anterior">
+          <ChevronLeft className="w-4 h-4" /><span className="hidden sm:inline ml-1">Anterior</span>
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onProximo} disabled={!onProximo} title={dicaProximo ?? 'Próximo material'}>
+          <span className="hidden sm:inline mr-1">Próximo</span><ChevronRight className="w-4 h-4" />
+        </Button>
+        <Button size="sm" variant={concluido ? 'outline' : 'default'} className="gap-1.5" onClick={onConcluir}>
+          {concluido ? <CheckCircle2 className="w-4 h-4" /> : <Circle className="w-4 h-4" />}
+          <span className="hidden sm:inline">{concluido ? 'Concluído' : 'Marcar como concluído'}</span>
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onSair} title="Sair do modo foco (Esc)" className="gap-1.5">
+          <X className="w-4 h-4" /><span className="hidden sm:inline">Sair</span>
+        </Button>
+      </div>
+      <div className="flex-1 min-h-0 flex">
+        {sumarioAberto && <SumarioFoco grupos={sumario} concluidos={concluidos} total={total} />}
+        <div id="modo-foco-conteudo" className="flex-1 min-w-0 min-h-0 overflow-auto">
+          {children}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+function ConteudoAulaFoco({ aula }: { aula: Lesson }) {
+  if (aula.tipo === 'video') {
+    return (
+      <div className="bg-black">
+        <iframe src={aula.conteudo} allowFullScreen
+                allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" />
+      </div>
+    )
+  }
+  if (aula.tipo === 'pdf' || aula.tipo === 'excel') {
+    return <div><iframe src={aula.conteudo} title={aula.titulo} /></div>
+  }
+  if (aula.tipo === 'imagem') {
+    return (
+      <div className="flex items-center justify-center p-4 bg-muted/20">
+        <img src={aula.conteudo} alt={aula.titulo} />
+      </div>
+    )
+  }
+  if (aula.tipo === 'drive') {
+    return aula.conteudo
+      ? <div><DriveProxyViewer conteudo={aula.conteudo} titulo={aula.titulo} /></div>
+      : <div className="flex items-center justify-center text-sm text-muted-foreground">Nenhum link do Drive informado para esta aula.</div>
+  }
+  // texto
+  return (
+    <div className="max-w-3xl mx-auto p-8 text-base leading-relaxed whitespace-pre-line" style={{ height: 'auto' }}>
+      {aula.conteudo}
     </div>
   )
 }

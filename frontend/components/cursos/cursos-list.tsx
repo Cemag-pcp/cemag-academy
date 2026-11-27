@@ -1,7 +1,7 @@
 'use client'
 
-import { useState } from 'react'
-import { Plus, Search, BookOpen, Upload } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Plus, Search, BookOpen, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -12,21 +12,56 @@ import {
 import { CursoCard } from './curso-card'
 import { CursoDetail } from './curso-detail'
 import { CursoForm } from './curso-form'
-import { useCursos } from '@/lib/use-cursos'
+import { api } from '@/lib/api'
+import { mapCourse, mapProgress } from '@/lib/use-cursos'
+import { useInfiniteList } from '@/lib/use-infinite-list'
+import { useDebouncedValue } from '@/lib/use-paginated-list'
 import { useAuth } from '@/lib/auth-context'
-import type { Course } from '@/lib/types'
+import type { Course, CourseProgress } from '@/lib/types'
+
+/** Trilha da listagem com o progresso de quem está logado (vem junto da API). */
+type CursoComProgresso = Course & { meuProgresso?: CourseProgress }
+
+function mapCursoLista(raw: any): CursoComProgresso {
+  return { ...mapCourse(raw), meuProgresso: raw.meu_progresso ? mapProgress(raw.meu_progresso) : undefined }
+}
+
+interface Filtros {
+  categorias: string[]
+  criadores: { id: string; nome: string }[]
+}
+
+const POR_PAGINA = 9
 
 export function CursosList() {
   const { user } = useAuth()
-  const { cursos, getProgress, loading, togglePublicado, reload } = useCursos()
   const [search, setSearch] = useState('')
   const [categoria, setCategoria] = useState('todos')
   const [status, setStatus] = useState('todos')
   const [criadoPorFiltro, setCriadoPorFiltro] = useState('todos')
+  const [filtros, setFiltros] = useState<Filtros>({ categorias: [], criadores: [] })
   const [selectedCursoId, setSelectedCursoId] = useState<string | null>(null)
   const [editingCursoId, setEditingCursoId] = useState<string | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [recemCriado, setRecemCriado] = useState(false)
+  const busca = useDebouncedValue(search.trim())
+
+  // Filtros aplicados no servidor; a lista vem de 9 em 9 conforme a rolagem
+  const criadoPor = criadoPorFiltro === '__me__' ? user?.id : criadoPorFiltro === 'todos' ? undefined : criadoPorFiltro
+  const {
+    items: cursos, setItems: setCursos, count, hasMore, loading, loadingMore, reset, sentinelRef,
+  } = useInfiniteList<CursoComProgresso>('/courses/', {
+    search: busca,
+    categoria: categoria === 'todos' ? undefined : categoria,
+    publicado: status === 'publicado' ? 'true' : status === 'rascunho' ? 'false' : undefined,
+    obrigatorio: status === 'obrigatorio' ? 'true' : undefined,
+    criado_por: criadoPor,
+  }, { pageSize: POR_PAGINA, map: mapCursoLista })
+
+  function carregarFiltros() {
+    api.get<Filtros>('/courses/filtros/').then(setFiltros).catch(() => {})
+  }
+  useEffect(() => { carregarFiltros() }, [])
 
   if (!user) return null
 
@@ -38,10 +73,12 @@ export function CursosList() {
   }
 
   async function handleToggleActive(cursoId: string) {
+    const curso = cursos.find(c => c.id === cursoId)
+    if (!curso) return
     try {
-      await togglePublicado(cursoId)
-      const curso = cursos.find(c => c.id === cursoId)
-      toast.success(curso?.publicado ? 'Trilha inativada com sucesso' : 'Trilha ativada com sucesso')
+      await api.patch(`/courses/${cursoId}/`, { publicado: !curso.publicado })
+      setCursos(prev => prev.map(c => (c.id === cursoId ? { ...c, publicado: !c.publicado } : c)))
+      toast.success(curso.publicado ? 'Trilha inativada com sucesso' : 'Trilha ativada com sucesso')
     } catch (error: any) {
       toast.error(error?.message ?? 'Erro ao alterar status da trilha')
     }
@@ -62,7 +99,8 @@ export function CursosList() {
           setShowForm(false)
           setEditingCursoId(null)
           setRecemCriado(false)
-          reload()
+          reset()
+          carregarFiltros()
         }}
       />
     )
@@ -72,44 +110,10 @@ export function CursosList() {
     return (
       <CursoDetail
         cursoId={selectedCursoId}
-        onBack={() => setSelectedCursoId(null)}
+        onBack={() => { setSelectedCursoId(null); reset() }}
       />
     )
   }
-
-  // Filtragem (aplicada sobre dados da API)
-  let filtered = [...cursos]
-
-  if (search) {
-    filtered = filtered.filter(c =>
-      c.titulo.toLowerCase().includes(search.toLowerCase()) ||
-      c.descricao.toLowerCase().includes(search.toLowerCase()) ||
-      c.tags.some(t => t.toLowerCase().includes(search.toLowerCase()))
-    )
-  }
-  if (categoria !== 'todos') {
-    filtered = filtered.filter(c => c.categoria === categoria)
-  }
-  if (status !== 'todos') {
-    if (status === 'publicado') filtered = filtered.filter(c => c.publicado)
-    if (status === 'rascunho') filtered = filtered.filter(c => !c.publicado)
-    if (status === 'obrigatorio') filtered = filtered.filter(c => c.obrigatorio)
-  }
-  if (criadoPorFiltro === '__me__') {
-    filtered = filtered.filter(c => c.criadoPor === user.id)
-  } else if (criadoPorFiltro !== 'todos') {
-    filtered = filtered.filter(c => c.criadoPor === criadoPorFiltro)
-  }
-
-  const categorias = Array.from(new Set(cursos.map(c => c.categoria)))
-
-  const criadores = Array.from(
-    new Map(
-      cursos
-        .filter(c => c.criadoPor && c.criadoPorNome)
-        .map(c => [c.criadoPor, c.criadoPorNome])
-    ).entries()
-  ).sort((a, b) => a[1].localeCompare(b[1]))
 
   return (
     <div className="p-6 space-y-5">
@@ -141,7 +145,7 @@ export function CursosList() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="todos">Todas as categorias</SelectItem>
-            {categorias.map(cat => (
+            {filtros.categorias.map(cat => (
               <SelectItem key={cat} value={cat}>{cat}</SelectItem>
             ))}
           </SelectContent>
@@ -167,11 +171,11 @@ export function CursosList() {
             <SelectContent>
               <SelectItem value="todos">Todos os criadores</SelectItem>
               <SelectItem value="__me__">Criados por mim</SelectItem>
-              {criadores
-                .filter(([id]) => id !== user.id)
-                .map(([id, nome]) => (
-                  <SelectItem key={id} value={id}>
-                    {nome.split(' ').slice(0, 2).join(' ')}
+              {filtros.criadores
+                .filter(c => c.id !== user.id)
+                .map(c => (
+                  <SelectItem key={c.id} value={c.id}>
+                    {c.nome.split(' ').slice(0, 2).join(' ')}
                   </SelectItem>
                 ))
               }
@@ -180,6 +184,12 @@ export function CursosList() {
         )}
       </div>
 
+      {!loading && count > 0 && (
+        <p className="text-xs text-muted-foreground">
+          {cursos.length < count ? `${cursos.length} de ${count} trilha(s)` : `${count} trilha(s)`}
+        </p>
+      )}
+
       {/* Grid */}
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -187,7 +197,7 @@ export function CursosList() {
             <Skeleton key={i} className="h-64 w-full rounded-xl" />
           ))}
         </div>
-      ) : filtered.length === 0 ? (
+      ) : cursos.length === 0 ? (
         <div className="flex flex-col items-center justify-center py-16 text-center">
           <div className="w-14 h-14 rounded-full bg-muted flex items-center justify-center mb-4">
             <BookOpen className="w-7 h-7 text-muted-foreground" />
@@ -196,19 +206,28 @@ export function CursosList() {
           <p className="text-sm text-muted-foreground mt-1">Tente ajustar os filtros ou buscar outro termo.</p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filtered.map(curso => (
-            <CursoCard
-              key={curso.id}
-              curso={curso}
-              progresso={getProgress(curso.id)}
-              onClick={() => setSelectedCursoId(curso.id)}
-              isAdmin={user.role === 'rh' || (user.role === 'gestor' && curso.criadoPor === user.id)}
-              onEdit={handleEdit}
-              onToggleActive={handleToggleActive}
-            />
-          ))}
-        </div>
+        <>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {cursos.map(curso => (
+              <CursoCard
+                key={curso.id}
+                curso={curso}
+                progresso={curso.meuProgresso}
+                onClick={() => setSelectedCursoId(curso.id)}
+                isAdmin={user.role === 'rh' || (user.role === 'gestor' && curso.criadoPor === user.id)}
+                onEdit={handleEdit}
+                onToggleActive={handleToggleActive}
+              />
+            ))}
+          </div>
+          {/* Ao chegar aqui na rolagem, carrega as próximas 9 */}
+          {hasMore && <div ref={sentinelRef} className="h-1" />}
+          {loadingMore && (
+            <div className="flex items-center justify-center gap-2 py-4 text-sm text-muted-foreground">
+              <Loader2 className="w-4 h-4 animate-spin" /> Carregando mais trilhas…
+            </div>
+          )}
+        </>
       )}
     </div>
   )

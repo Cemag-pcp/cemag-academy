@@ -7,7 +7,7 @@ import {
   LayoutDashboard, BookOpen, Users, BarChart3, Award,
   Library, Settings, LogOut, ChevronRight, ChevronDown,
   GraduationCap, Shield, Archive, PanelLeftClose, PanelLeftOpen,
-  FolderCog, Briefcase, Building2, ClipboardCheck,
+  FolderCog, Briefcase, Building2, ClipboardCheck, BadgeCheck, UsersRound,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useAuth } from '@/lib/auth-context'
@@ -25,9 +25,10 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { label: 'Home',             href: '/dashboard',    icon: LayoutDashboard, roles: ['rh', 'gestor', 'colaborador'] },
-  { label: 'Minhas Trilhas',      href: '/cursos',       icon: BookOpen,        roles: ['colaborador'] },
-  { label: 'Gerenciar Trilhas', href: '/cursos',       icon: BookOpen,        roles: ['rh', 'gestor'] },
+  { label: 'Gerenciar Trilhas', href: '/cursos',       icon: BookOpen,        roles: ['rh', 'gestor', 'colaborador'] },
+  { label: 'Meu Time',         href: '/meu-time',     icon: UsersRound,      roles: ['gestor', 'rh'] },
   { label: 'Avaliações',       href: '/avaliacoes',   icon: ClipboardCheck,  roles: ['rh', 'gestor'] },
+  { label: 'Eficácia',         href: '/eficacia',     icon: BadgeCheck,      roles: ['rh', 'gestor'] },
   { label: 'Certificados',     href: '/certificados', icon: Award,           roles: ['rh', 'gestor', 'colaborador'] },
   { label: 'Biblioteca',       href: '/biblioteca',   icon: Library,         roles: ['rh', 'gestor', 'colaborador'] },
   { label: 'Documentação ISO', href: '/acervo',       icon: Archive,         roles: ['rh', 'gestor', 'colaborador'] },
@@ -69,11 +70,7 @@ export function Sidebar() {
 
   if (!user) return null
 
-  const filteredItems = NAV_ITEMS.filter(item =>
-    item.roles.includes(user.role) &&
-    !(item.label === 'Minhas Trilhas' && user.role !== 'colaborador') &&
-    !(item.label === 'Gerenciar Trilhas' && user.role === 'colaborador')
-  )
+  const filteredItems = NAV_ITEMS.filter(item => item.roles.includes(user.role))
 
   const initials = user.nome.split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase()
 

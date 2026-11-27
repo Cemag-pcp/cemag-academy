@@ -48,10 +48,11 @@ const ROLE_COLORS: Record<Role, string> = {
 
 type FilterRole = Role | 'todos'
 
-const EMPTY_NEW: UsuarioFormData = { matricula: '', nome: '', email: '', cargo: '', departamento: '', role: 'colaborador', password: 'cemag2025' }
+const EMPTY_NEW: UsuarioFormData = { matricula: '', nome: '', email: '', cargo: '', departamento: '', role: 'colaborador', password: 'cemag2025', lider: '' }
+const SEM_LIDER = '__sem_lider__'
 
 export function UsuariosList() {
-  const { departments, resumo, createUsuario, updateUsuario, toggleStatus } = useUsuarios()
+  const { departments, resumo, lideres, createUsuario, updateUsuario, toggleStatus } = useUsuarios()
   const { cargos: cargoOpts, fetchCargos: loadCargos } = useCargos()
 
   useEffect(() => { loadCargos() }, [loadCargos])
@@ -69,6 +70,14 @@ export function UsuariosList() {
   }
 
   const setorOptions = departments.map(d => ({ value: d.nome, label: d.nome }))
+
+  // Líder: gestores e RH ativos (a própria pessoa não entra na lista ao editar)
+  function liderOptions(excluirId?: string, permitirVazio = false) {
+    const opts = lideres
+      .filter(l => l.id !== excluirId)
+      .map(l => ({ value: l.id, label: `${l.nome}${l.departamento ? ` · ${l.departamento}` : ''}` }))
+    return permitirVazio ? [{ value: SEM_LIDER, label: 'Sem líder' }, ...opts] : opts
+  }
 
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState<FilterRole>('todos')
@@ -105,6 +114,7 @@ export function UsuariosList() {
 
   async function handleSaveUser() {
     if (!newUser.matricula || !newUser.nome) { toast.error('Preencha matrícula e nome.'); return }
+    if (newUser.role === 'colaborador' && !newUser.lider) { toast.error('Escolha o líder do colaborador.'); return }
     setSaving(true)
     try {
       await createUsuario(newUser)
@@ -136,7 +146,7 @@ export function UsuariosList() {
 
   function openEdit(u: User) {
     setEditUser(u)
-    setEditForm({ nome: u.nome, cargo: u.cargo, departamento: u.departamento, role: u.role })
+    setEditForm({ nome: u.nome, cargo: u.cargo, departamento: u.departamento, role: u.role, lider: u.liderId ?? '' })
   }
 
   return (
@@ -279,6 +289,7 @@ export function UsuariosList() {
                         {u.departamento}
                       </div>
                       <p className="text-xs text-muted-foreground mt-0.5">{u.cargo}</p>
+                      {u.liderNome && <p className="text-[11px] text-muted-foreground mt-0.5">Líder: {u.liderNome}</p>}
                     </TableCell>
                     <TableCell>
                       <Badge className={cn('text-[10px] border', ROLE_COLORS[u.role])}>
@@ -357,7 +368,7 @@ export function UsuariosList() {
                 <Input className="mt-1" value={newUser.nome} onChange={e => setNewUser(f => ({ ...f, nome: e.target.value }))} placeholder="João da Silva" />
               </div>
               <div className="col-span-2">
-                <Label>Senha inicial <span className="text-xs text-muted-foreground">(mín. 8 caracteres)</span></Label>
+                <Label>Senha inicial <span className="text-xs text-muted-foreground">(mín. 4 caracteres — pode ser a matrícula)</span></Label>
                 <Input className="mt-1" type="password" value={newUser.password ?? ''} onChange={e => setNewUser(f => ({ ...f, password: e.target.value }))} placeholder="cemag2025" />
               </div>
               <div className="col-span-2">
@@ -384,6 +395,19 @@ export function UsuariosList() {
                   searchPlaceholder="Buscar cargo..."
                   emptyText="Nenhum cargo encontrado."
                 />
+              </div>
+              <div className="col-span-2">
+                <Label>Líder {newUser.role === 'colaborador' && <span className="text-destructive">*</span>}</Label>
+                <SearchableSelect
+                  className="mt-1"
+                  value={newUser.lider ?? ''}
+                  onValueChange={v => setNewUser(f => ({ ...f, lider: v === SEM_LIDER ? '' : v }))}
+                  options={liderOptions(undefined, newUser.role !== 'colaborador')}
+                  placeholder="Selecione o líder"
+                  searchPlaceholder="Buscar por nome ou setor..."
+                  emptyText="Nenhum gestor encontrado."
+                />
+                <p className="text-[11px] text-muted-foreground mt-1">Quem acompanha esta pessoa em “Meu Time” e dá o parecer da chefia.</p>
               </div>
               <div>
                 <Label>Perfil de acesso</Label>
@@ -442,6 +466,18 @@ export function UsuariosList() {
                     placeholder={editForm.departamento ? 'Selecione um cargo' : 'Selecione o setor primeiro'}
                     searchPlaceholder="Buscar cargo..."
                     emptyText="Nenhum cargo encontrado."
+                  />
+                </div>
+                <div className="col-span-2">
+                  <Label>Líder</Label>
+                  <SearchableSelect
+                    className="mt-1"
+                    value={editForm.lider || SEM_LIDER}
+                    onValueChange={v => setEditForm(f => ({ ...f, lider: v === SEM_LIDER ? '' : v }))}
+                    options={liderOptions(editUser.id, true)}
+                    placeholder="Selecione o líder"
+                    searchPlaceholder="Buscar por nome ou setor..."
+                    emptyText="Nenhum gestor encontrado."
                   />
                 </div>
                 <div>
