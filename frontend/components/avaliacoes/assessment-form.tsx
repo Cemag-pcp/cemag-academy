@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { SearchableSelect } from '@/components/ui/searchable-select'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Separator } from '@/components/ui/separator'
 import { Switch } from '@/components/ui/switch'
@@ -243,18 +244,16 @@ export function AssessmentForm({ assessmentId, prefilledCursoId, onBack }: Asses
           </div>
           <div className="space-y-2">
             <Label htmlFor="curso">Trilha *</Label>
-            <Select value={cursoId} onValueChange={setCursoId} disabled={!!prefilledCursoId}>
-              <SelectTrigger id="curso">
-                <SelectValue placeholder="Selecione a trilha" />
-              </SelectTrigger>
-              <SelectContent>
-                {cursos.map((curso) => (
-                  <SelectItem key={curso.id} value={curso.id}>
-                    {curso.titulo}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            <SearchableSelect
+              id="curso"
+              value={cursoId}
+              onValueChange={setCursoId}
+              disabled={!!prefilledCursoId}
+              options={cursos.map(curso => ({ value: curso.id, label: curso.titulo }))}
+              placeholder="Selecione a trilha"
+              searchPlaceholder="Buscar trilha..."
+              emptyText="Nenhuma trilha encontrada."
+            />
           </div>
           <div className="grid grid-cols-2 gap-4">
             <div className="space-y-2">

@@ -9,6 +9,7 @@ import { toast } from 'sonner'
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue
 } from '@/components/ui/select'
+import { SearchableSelect } from '@/components/ui/searchable-select'
 import { CursoCard } from './curso-card'
 import { CursoDetail } from './curso-detail'
 import { CursoForm } from './curso-form'
@@ -164,23 +165,19 @@ export function CursosList() {
           </Select>
         )}
         {isAdmin && (
-          <Select value={criadoPorFiltro} onValueChange={setCriadoPorFiltro}>
-            <SelectTrigger className="w-full sm:w-48">
-              <SelectValue placeholder="Criado por" />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="todos">Todos os criadores</SelectItem>
-              <SelectItem value="__me__">Criados por mim</SelectItem>
-              {filtros.criadores
-                .filter(c => c.id !== user.id)
-                .map(c => (
-                  <SelectItem key={c.id} value={c.id}>
-                    {c.nome.split(' ').slice(0, 2).join(' ')}
-                  </SelectItem>
-                ))
-              }
-            </SelectContent>
-          </Select>
+          <SearchableSelect
+            className="w-full sm:w-56"
+            value={criadoPorFiltro}
+            onValueChange={setCriadoPorFiltro}
+            options={[
+              { value: 'todos', label: 'Todos os criadores' },
+              { value: '__me__', label: 'Criados por mim' },
+              ...filtros.criadores.filter(c => c.id !== user.id).map(c => ({ value: c.id, label: c.nome })),
+            ]}
+            placeholder="Criado por"
+            searchPlaceholder="Buscar criador..."
+            emptyText="Nenhum criador encontrado."
+          />
         )}
       </div>
 

@@ -12,9 +12,7 @@ import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Badge } from '@/components/ui/badge'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from '@/components/ui/select'
+import { SearchableSelect } from '@/components/ui/searchable-select'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
   DialogFooter, DialogClose,
@@ -244,22 +242,15 @@ export function SetoresTab() {
 
             <div className="space-y-1">
               <Label htmlFor="dep-gestor">Gestor responsável</Label>
-              <Select
-                value={form.gestor}
+              <SearchableSelect
+                id="dep-gestor"
+                value={form.gestor || '__none__'}
                 onValueChange={v => setForm(f => ({ ...f, gestor: v === '__none__' ? '' : v }))}
-              >
-                <SelectTrigger id="dep-gestor">
-                  <SelectValue placeholder="Sem gestor" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__none__">
-                    <span className="italic text-muted-foreground">Sem gestor</span>
-                  </SelectItem>
-                  {gestores.map(g => (
-                    <SelectItem key={g.id} value={g.id}>{g.nome}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+                options={[{ value: '__none__', label: 'Sem gestor' }, ...gestores.map(g => ({ value: g.id, label: g.nome }))]}
+                placeholder="Sem gestor"
+                searchPlaceholder="Buscar gestor..."
+                emptyText="Nenhum gestor encontrado."
+              />
               {gestores.length === 0 && (
                 <p className="text-xs text-muted-foreground">
                   Nenhum usuário com perfil Gestor cadastrado.
