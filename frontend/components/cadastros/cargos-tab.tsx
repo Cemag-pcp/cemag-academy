@@ -10,6 +10,7 @@ import { TablePagination } from '@/components/ui/table-pagination'
 import { Checkbox } from '@/components/ui/checkbox'
 import { SearchableSelect } from '@/components/ui/searchable-select'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
@@ -142,8 +143,8 @@ export function CargosTab() {
   return (
     <div className="space-y-4">
       {/* Toolbar */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-sm">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-48 sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
             placeholder="Buscar cargo..."
@@ -153,7 +154,7 @@ export function CargosTab() {
           />
         </div>
         <SearchableSelect
-          className="w-56"
+          className="w-full sm:w-56"
           value={setorFiltro}
           onValueChange={setSetorFiltro}
           options={[
@@ -164,15 +165,15 @@ export function CargosTab() {
           searchPlaceholder="Buscar setor..."
           emptyText="Nenhum setor encontrado."
         />
-        <div className="flex-1" />
-        <Button onClick={openCreate} size="sm">
+        <Button onClick={openCreate} size="sm" className="sm:ml-auto">
           <Plus className="h-4 w-4 mr-2" />
           Novo Cargo
         </Button>
       </div>
 
       {/* Table */}
-      <div className="rounded-md border">
+      <Card className="py-0 gap-0">
+        <div className="overflow-x-auto">
         <Table>
           <TableHeader>
             <TableRow>
@@ -253,8 +254,9 @@ export function CargosTab() {
             )}
           </TableBody>
         </Table>
+        </div>
         <TablePagination page={page} pageSize={pageSize} count={count} onPageChange={setPage} loading={loading} />
-      </div>
+      </Card>
 
       {/* Create / Edit Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

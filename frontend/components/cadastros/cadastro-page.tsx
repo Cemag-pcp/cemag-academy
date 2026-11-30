@@ -1,7 +1,6 @@
 'use client'
 
 import { ShieldAlert } from 'lucide-react'
-import { Card, CardContent } from '@/components/ui/card'
 import { useAuth } from '@/lib/auth-context'
 
 interface CadastroPageProps {
@@ -27,11 +26,7 @@ export function CadastroPage({ titulo, descricao, children }: CadastroPageProps)
   }
 
   return (
-    <div className="p-6 space-y-6 max-w-5xl">
-      {/* O nome da página já aparece no topo (Topbar) */}
-      <Card>
-        <CardContent>{children}</CardContent>
-      </Card>
-    </div>
+    // O nome da página já aparece no topo (Topbar); a tabela fica no próprio card, como nas demais telas
+    <div className="p-6">{children}</div>
   )
 }

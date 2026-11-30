@@ -7,6 +7,7 @@ import { useDepartamentos, type Departamento, type GestorOption } from '@/lib/us
 import { usePaginatedList, useDebouncedValue } from '@/lib/use-paginated-list'
 import { TablePagination } from '@/components/ui/table-pagination'
 import { Button } from '@/components/ui/button'
+import { Card } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -108,8 +109,8 @@ export function SetoresTab() {
   return (
     <div className="space-y-4">
       {/* Toolbar */}
-      <div className="flex items-center justify-between gap-3">
-        <div className="relative flex-1 max-w-sm">
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="relative flex-1 min-w-48 sm:max-w-sm">
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
             placeholder="Buscar setor..."
@@ -118,14 +119,15 @@ export function SetoresTab() {
             onChange={e => setSearch(e.target.value)}
           />
         </div>
-        <Button onClick={openCreate} size="sm">
+        <Button onClick={openCreate} size="sm" className="sm:ml-auto">
           <Plus className="h-4 w-4 mr-2" />
           Novo Setor
         </Button>
       </div>
 
       {/* Table */}
-      <div className="rounded-md border">
+      <Card className="py-0 gap-0">
+        <div className="overflow-x-auto">
         <Table>
           <TableHeader>
             <TableRow>
@@ -216,8 +218,9 @@ export function SetoresTab() {
             )}
           </TableBody>
         </Table>
+        </div>
         <TablePagination page={page} pageSize={pageSize} count={count} onPageChange={setPage} loading={loading} />
-      </div>
+      </Card>
 
       {/* Create / Edit Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

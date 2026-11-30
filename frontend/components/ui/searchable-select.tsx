@@ -45,7 +45,9 @@ export function SearchableSelect({
   const selecionado = options.find(o => o.value === value)
 
   return (
-    <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
+    // modal: enquanto aberta, a lista "assume" o foco e a rolagem — necessário para funcionar
+    // dentro de um Dialog (que bloqueia rolagem e foco fora dele)
+    <PopoverPrimitive.Root open={open} onOpenChange={setOpen} modal>
       <PopoverPrimitive.Trigger asChild disabled={disabled}>
         <button
           id={id}
@@ -67,7 +69,9 @@ export function SearchableSelect({
           <ChevronDown className="size-4 shrink-0 opacity-50" />
         </button>
       </PopoverPrimitive.Trigger>
-      {/* Sem Portal: dentro de um Dialog o portal impede a rolagem da lista */}
+      {/* Portal: a lista abre por cima da página, sem ser cortada pela borda do modal
+          (os modais rolam o próprio conteúdo e cortariam a lista) */}
+      <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
         align="start"
         sideOffset={4}
@@ -99,6 +103,7 @@ export function SearchableSelect({
           </CommandList>
         </Command>
       </PopoverPrimitive.Content>
+      </PopoverPrimitive.Portal>
     </PopoverPrimitive.Root>
   )
 }

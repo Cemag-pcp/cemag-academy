@@ -43,6 +43,27 @@ export function SearchableMultiSelect({
   className,
 }: SearchableMultiSelectProps) {
   const [open, setOpen] = React.useState(false)
+  const [busca, setBusca] = React.useState('')
+
+  // Opções que aparecem com a busca atual (mesmo critério do filtro da lista)
+  const visiveis = React.useMemo(() => {
+    const termo = normalizar(busca.trim())
+    const vistos = new Set<string>()
+    for (const o of options) {
+      if (!termo || normalizar(`${o.label} ${o.group ?? ''}`).includes(termo)) vistos.add(o.value)
+    }
+    return [...vistos]
+  }, [options, busca])
+  const todosMarcados = visiveis.length > 0 && visiveis.every(v => values.includes(v))
+  const algumMarcado = visiveis.some(v => values.includes(v))
+
+  function selecionarTodos() {
+    onValuesChange([...new Set([...values, ...visiveis])])
+  }
+  function limpar() {
+    // Com busca, limpa só o que está aparecendo; sem busca, limpa tudo
+    onValuesChange(busca.trim() ? values.filter(v => !visiveis.includes(v)) : [])
+  }
 
   const grupos = React.useMemo(() => {
     const mapa = new Map<string, MultiSelectOption[]>()
@@ -59,7 +80,8 @@ export function SearchableMultiSelect({
   }
 
   return (
-    <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
+    // modal + Portal: a lista abre por cima de tudo (não é cortada por modais) e recebe foco e rolagem
+    <PopoverPrimitive.Root open={open} onOpenChange={o => { setOpen(o); if (!o) setBusca('') }} modal>
       <PopoverPrimitive.Trigger asChild disabled={disabled}>
         <button
           type="button"
@@ -80,7 +102,7 @@ export function SearchableMultiSelect({
           <ChevronDown className="size-4 shrink-0 opacity-50" />
         </button>
       </PopoverPrimitive.Trigger>
-      {/* Sem Portal: dentro de um Dialog o portal impede a rolagem da lista */}
+      <PopoverPrimitive.Portal>
       <PopoverPrimitive.Content
         align="start"
         sideOffset={4}
@@ -95,7 +117,30 @@ export function SearchableMultiSelect({
             normalizar([item, ...(keywords ?? [])].join(' ')).includes(normalizar(busca)) ? 1 : 0
           }
         >
-          <CommandInput placeholder={searchPlaceholder} />
+          <CommandInput placeholder={searchPlaceholder} value={busca} onValueChange={setBusca} />
+          {visiveis.length > 0 && (
+            <div className="flex items-center justify-between gap-2 border-b px-2 py-1.5">
+              <button
+                type="button"
+                onClick={selecionarTodos}
+                disabled={todosMarcados}
+                className="flex items-center gap-2 rounded-sm px-2 py-1 text-sm hover:bg-accent disabled:opacity-60 disabled:hover:bg-transparent"
+              >
+                <span className={cn(
+                  'flex size-4 shrink-0 items-center justify-center rounded-[4px] border',
+                  todosMarcados ? 'bg-primary border-primary text-primary-foreground' : 'border-input',
+                )}>
+                  {todosMarcados && <Check className="size-3" />}
+                </span>
+                {busca.trim() ? `Selecionar os ${visiveis.length} encontrados` : `Selecionar todos (${visiveis.length})`}
+              </button>
+              {algumMarcado && (
+                <button type="button" onClick={limpar} className="rounded-sm px-2 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-foreground">
+                  Limpar
+                </button>
+              )}
+            </div>
+          )}
           <CommandList className="max-h-72">
             <CommandEmpty>{emptyText}</CommandEmpty>
             {grupos.map(([grupo, itens]) => (
@@ -127,6 +172,7 @@ export function SearchableMultiSelect({
           </CommandList>
         </Command>
       </PopoverPrimitive.Content>
+      </PopoverPrimitive.Portal>
     </PopoverPrimitive.Root>
   )
 }
