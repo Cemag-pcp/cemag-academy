@@ -47,6 +47,8 @@ export interface LiderOpcao {
 export interface ApiDepartment {
   id: string
   nome: string
+  /** Gestor do setor: vira o líder sugerido ao escolher o setor no cadastro */
+  gestorId: string | null
 }
 
 export interface ResumoUsuarios {
@@ -82,7 +84,7 @@ export function useUsuarios() {
     api.get<any>('/auth/departments/?page_size=500&ordering=nome')
       .then(res => {
         const deps: any[] = res?.results ?? res ?? []
-        setDepartments(deps.map(d => ({ id: String(d.id), nome: d.nome })))
+        setDepartments(deps.map(d => ({ id: String(d.id), nome: d.nome, gestorId: d.gestor ? String(d.gestor) : null })))
       })
       .catch(() => setDepartments([]))
   }, [loadResumo, loadLideres])

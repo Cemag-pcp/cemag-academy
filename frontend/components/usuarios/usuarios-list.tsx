@@ -71,6 +71,14 @@ export function UsuariosList() {
 
   const setorOptions = departments.map(d => ({ value: d.nome, label: d.nome }))
 
+  // Ao escolher o setor, o líder passa a ser o gestor desse setor (o RH ainda pode trocar).
+  // Sem gestor no setor, ou se o gestor é a própria pessoa, mantém o líder que já estava.
+  function liderDoSetor(setor: string, liderAtual: string | undefined, proprioId?: string) {
+    const gestorId = departments.find(d => d.nome === setor)?.gestorId
+    if (!gestorId || gestorId === proprioId || !lideres.some(l => l.id === gestorId)) return liderAtual ?? ''
+    return gestorId
+  }
+
   // Líder: gestores e RH ativos (a própria pessoa não entra na lista ao editar)
   function liderOptions(excluirId?: string, permitirVazio = false) {
     const opts = lideres
@@ -376,7 +384,7 @@ export function UsuariosList() {
                 <SearchableSelect
                   className="mt-1"
                   value={newUser.departamento}
-                  onValueChange={v => setNewUser(f => ({ ...f, departamento: v, cargo: cargoPertenceAoSetor(f.cargo, v) ? f.cargo : '' }))}
+                  onValueChange={v => setNewUser(f => ({ ...f, departamento: v, cargo: cargoPertenceAoSetor(f.cargo, v) ? f.cargo : '', lider: liderDoSetor(v, f.lider) }))}
                   options={setorOptions}
                   placeholder="Selecione"
                   searchPlaceholder="Buscar setor..."
@@ -448,7 +456,7 @@ export function UsuariosList() {
                   <SearchableSelect
                     className="mt-1"
                     value={editForm.departamento ?? ''}
-                    onValueChange={v => setEditForm(f => ({ ...f, departamento: v, cargo: cargoPertenceAoSetor(f.cargo ?? '', v) ? f.cargo : '' }))}
+                    onValueChange={v => setEditForm(f => ({ ...f, departamento: v, cargo: cargoPertenceAoSetor(f.cargo ?? '', v) ? f.cargo : '', lider: liderDoSetor(v, f.lider, editUser?.id) }))}
                     options={setorOptions}
                     placeholder="Selecione"
                     searchPlaceholder="Buscar setor..."
