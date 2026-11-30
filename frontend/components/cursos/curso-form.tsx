@@ -43,6 +43,9 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
   const [departamentos, setDepartamentos] = useState<string[]>([])
   const [apiDepartamentos, setApiDepartamentos] = useState<{ id: string; nome: string }[]>([])
   const [cargosAlvo, setCargosAlvo] = useState<string[]>([])
+  // Funcionários atribuídos diretamente (além do público por setor/cargo)
+  const [colaboradoresAlvo, setColaboradoresAlvo] = useState<string[]>([])
+  const [apiUsuarios, setApiUsuarios] = useState<{ id: string; nome: string; matricula: string; departamento: string; ativo: boolean }[]>([])
   const { cargos: apiCargos, fetchCargos } = useCargos()
   const [modulos, setModulos] = useState([
     { id: '1', titulo: 'Módulo 1', aulas: [{ id: '1a', titulo: '', tipo: 'video', conteudo: '', duracao: 15, arquivo: null as File | null }] }
@@ -66,6 +69,13 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
       setApiDepartamentos(items.map((d: any) => ({ id: d.id, nome: d.nome })))
     }).catch(() => {})
     fetchCargos()
+    api.get<any>('/auth/users/?page_size=1000&ordering=nome').then((res: any) => {
+      const items = res?.results ?? res ?? []
+      setApiUsuarios(items.map((u: any) => ({
+        id: String(u.id), nome: u.nome, matricula: u.matricula ?? '',
+        departamento: u.departamento ?? '', ativo: u.status === 'ativo',
+      })))
+    }).catch(() => {})
   }, [fetchCargos])
 
   const nomeDoSetor = new Map(apiDepartamentos.map(d => [d.id, d.nome]))
@@ -87,14 +97,35 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
     })
     .sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label))
 
+  // Funcionários ativos, agrupados por setor; quem já estava atribuído e foi desativado continua na lista
+  const colaboradorOptions = apiUsuarios
+    .filter(u => u.ativo || colaboradoresAlvo.includes(u.id))
+    .map(u => ({
+      value: u.id,
+      label: `${u.nome}${u.matricula ? ` (${u.matricula})` : ''}${u.ativo ? '' : ' · inativo'}`,
+      group: u.departamento || 'Sem setor',
+    }))
+    .sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label))
+  const nomeDoUsuario = new Map(apiUsuarios.map(u => [u.id, u.nome]))
+  const MAX_COLAB_RESUMO = 8
+
   const setoresSelecionados = apiDepartamentos.filter(d => departamentos.includes(d.id))
   const cargosSelecionados = apiCargos.filter(c => cargosAlvo.includes(c.id))
 
   function resumoPublico() {
     const nomesSetores = setoresSelecionados.map(s => s.nome).join(', ')
+    const n = colaboradoresAlvo.length
+    const plural = n !== 1 ? 's' : ''
     if (departamentos.length === 0 && cargosAlvo.length === 0) {
-      return 'Nenhum setor ou cargo selecionado: a trilha só aparece para quem for atribuído diretamente.'
+      return n > 0
+        ? `Somente ${n === 1 ? 'o funcionário escolhido' : `os ${n} funcionários escolhidos`} abaixo.`
+        : 'Nenhum setor, cargo ou funcionário selecionado: a trilha não aparece para nenhum colaborador.'
     }
+    const extra = n > 0 ? ` Além disso, ${n} funcionário${plural} escolhido${plural} individualmente.` : ''
+    return resumoSetorCargo(nomesSetores) + extra
+  }
+
+  function resumoSetorCargo(nomesSetores: string) {
     if (cargosAlvo.length === 0) return `Todos os colaboradores de ${nomesSetores}.`
     if (departamentos.length === 0) return 'Colaboradores com os cargos abaixo, em qualquer setor.'
     return `Colaboradores de ${nomesSetores} que tenham um dos cargos abaixo.`
@@ -136,6 +167,7 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
       setExistingAssessmentId(data.avaliacao?.id ? String(data.avaliacao.id) : null)
       setDepartamentos(data.departamentos_alvo ?? [])
       setCargosAlvo(data.cargos_alvo ?? [])
+      setColaboradoresAlvo((data.colaboradores_alvo ?? []).map(String))
       if (data.modulos && data.modulos.length > 0) {
         setModulos(data.modulos.map((m: any) => ({
           id: m.id,
@@ -235,6 +267,7 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
         modalidade: form.modalidade,
         departamentos_alvo: departamentos,
         cargos_alvo: cargosAlvo,
+        colaboradores_alvo: colaboradoresAlvo,
         tags: [],
         modulos: modulosComUrls,
       }
@@ -426,6 +459,22 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
               </div>
             </div>
 
+            <div>
+              <Label className="mb-1.5 block">Funcionários</Label>
+              <SearchableMultiSelect
+                values={colaboradoresAlvo}
+                onValuesChange={setColaboradoresAlvo}
+                options={colaboradorOptions}
+                placeholder="Selecionar funcionários (opcional)"
+                searchPlaceholder="Buscar por nome, matrícula ou setor..."
+                emptyText="Nenhum funcionário encontrado."
+                selectedText={n => `${n} funcionário${n !== 1 ? 's' : ''} selecionado${n !== 1 ? 's' : ''}`}
+              />
+              <p className="mt-1 text-xs text-muted-foreground">
+                Recebem a trilha mesmo que não sejam dos setores ou cargos acima.
+              </p>
+            </div>
+
             {/* Resumo de quem recebe o curso */}
             <div className="rounded-md border bg-muted/30 px-3 py-2.5 text-sm">
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
@@ -433,7 +482,7 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
               </p>
               <p className="mt-1">{resumoPublico()}</p>
 
-              {(setoresSelecionados.length > 0 || cargosSelecionados.length > 0) && (
+              {(setoresSelecionados.length > 0 || cargosSelecionados.length > 0 || colaboradoresAlvo.length > 0) && (
                 <ul className="mt-2 divide-y divide-border/60 border-t border-border/60">
                   {setoresSelecionados.map(s => (
                     <li key={s.id} className="flex items-center gap-2 py-1.5">
@@ -473,6 +522,25 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
                       </li>
                     )
                   })}
+                  {colaboradoresAlvo.slice(0, MAX_COLAB_RESUMO).map(id => (
+                    <li key={id} className="flex items-center gap-2 py-1.5">
+                      <span className="w-14 shrink-0 text-[11px] uppercase tracking-wide text-muted-foreground">Pessoa</span>
+                      <span className="flex-1 truncate font-medium">{nomeDoUsuario.get(id) ?? 'Funcionário'}</span>
+                      <button
+                        type="button"
+                        onClick={() => setColaboradoresAlvo(prev => prev.filter(x => x !== id))}
+                        className="text-muted-foreground hover:text-foreground"
+                        aria-label={`Remover ${nomeDoUsuario.get(id) ?? 'funcionário'}`}
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                  {colaboradoresAlvo.length > MAX_COLAB_RESUMO && (
+                    <li className="py-1.5 text-xs text-muted-foreground">
+                      e mais {colaboradoresAlvo.length - MAX_COLAB_RESUMO} funcionário{colaboradoresAlvo.length - MAX_COLAB_RESUMO !== 1 ? 's' : ''} (veja no seletor acima)
+                    </li>
+                  )}
                 </ul>
               )}
             </div>
