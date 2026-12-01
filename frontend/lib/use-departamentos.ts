@@ -15,6 +15,7 @@ export interface Departamento {
 export interface GestorOption {
   id: string
   nome: string
+  avatar: string | null
 }
 
 interface DepartamentosState {
@@ -47,10 +48,10 @@ export function useDepartamentos() {
   }, [])
 
   const fetchGestores = useCallback(async (): Promise<GestorOption[]> => {
-    const data = await api.get<{ count: number; results: { id: string; nome: string }[] }>(
+    const data = await api.get<{ count: number; results: { id: string; nome: string; avatar?: string | null }[] }>(
       '/auth/users/?role=gestor&page_size=200&ordering=nome'
     )
-    return data.results.map(u => ({ id: u.id, nome: u.nome }))
+    return data.results.map(u => ({ id: u.id, nome: u.nome, avatar: u.avatar ?? null }))
   }, [])
 
   async function createDepartamento(payload: { nome: string; gestor: string | null }) {

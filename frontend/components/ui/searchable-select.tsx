@@ -7,11 +7,16 @@ import { cn } from '@/lib/utils'
 import {
   Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList,
 } from '@/components/ui/command'
+import { PessoaAvatar } from '@/components/ui/pessoa-avatar'
 
 export interface SearchableOption {
   value: string
   label: string
+  /** Opção que é uma pessoa: mostra a foto (null/'' = avatar vazio). Ausente = sem avatar. */
+  avatar?: string | null
 }
+
+const ehPessoa = (o?: SearchableOption) => !!o && 'avatar' in o
 
 interface SearchableSelectProps {
   value: string
@@ -63,8 +68,9 @@ export function SearchableSelect({
             className,
           )}
         >
-          <span className={cn('truncate', !selecionado && 'text-muted-foreground')}>
-            {selecionado?.label ?? placeholder}
+          <span className={cn('flex items-center gap-2 min-w-0', !selecionado && 'text-muted-foreground')}>
+            {ehPessoa(selecionado) && <PessoaAvatar src={selecionado!.avatar} className="size-5" />}
+            <span className="truncate">{selecionado?.label ?? placeholder}</span>
           </span>
           <ChevronDown className="size-4 shrink-0 opacity-50" />
         </button>
@@ -96,6 +102,7 @@ export function SearchableSelect({
                   }}
                 >
                   <Check className={cn('size-4', option.value === value ? 'opacity-100' : 'opacity-0')} />
+                  {ehPessoa(option) && <PessoaAvatar src={option.avatar} />}
                   <span className="truncate">{option.label}</span>
                 </CommandItem>
               ))}

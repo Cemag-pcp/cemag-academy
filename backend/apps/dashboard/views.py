@@ -261,9 +261,20 @@ class DashboardColaboradorView(APIView):
             if p.status == 'concluido'
         )
 
-        cursos_data = []
+        # Trilhas da pessoa = as atribuídas a ela (mesma regra da tela de trilhas)
+        # + as que ela já começou. Atribuída e ainda não aberta entra como "não iniciado".
+        from apps.courses.visibilidade import Visibilidade
+        por_curso = {p.curso_id: p for p in progressos}
+        atribuidas = Visibilidade(
+            Course.objects.filter(publicado=True).prefetch_related('colaboradores_alvo')
+        ).cursos_de(user)
+        cursos = {c.id: c for c in atribuidas}
         for p in progressos:
-            curso = p.curso
+            cursos.setdefault(p.curso_id, p.curso)
+
+        cursos_data = []
+        for curso in cursos.values():
+            p = por_curso.get(curso.id)
             cursos_data.append({
                 'cursoId':      str(curso.id),
                 'titulo':       curso.titulo,
@@ -271,14 +282,18 @@ class DashboardColaboradorView(APIView):
                 'obrigatorio':  curso.obrigatorio,
                 'prazo':        curso.prazo.isoformat() if curso.prazo else None,
                 'categoria':    curso.categoria,
-                'status':       p.status,
-                'percentual':   round(p.percentual),
-                'notaAvaliacao': p.nota_avaliacao,
-                'statusAvaliacao': p.status_avaliacao,
-                'dataInicio':    p.data_inicio.isoformat() if p.data_inicio else None,
-                'dataConclusao': p.data_conclusao.isoformat() if p.data_conclusao else None,
-                'certificadoGerado': p.certificado_gerado,
+                'status':       p.status if p else 'nao_iniciado',
+                'percentual':   round(p.percentual) if p else 0,
+                'notaAvaliacao': p.nota_avaliacao if p else None,
+                'statusAvaliacao': p.status_avaliacao if p else None,
+                'dataInicio':    p.data_inicio.isoformat() if p and p.data_inicio else None,
+                'dataConclusao': p.data_conclusao.isoformat() if p and p.data_conclusao else None,
+                'certificadoGerado': p.certificado_gerado if p else False,
             })
+        # Pendentes primeiro (prazo mais próximo, depois obrigatórias); concluídas no fim
+        cursos_data.sort(key=lambda c: (
+            c['status'] == 'concluido', c['prazo'] or '9999', not c['obrigatorio'], c['titulo'].lower(),
+        ))
 
         certificados_data = [
             {

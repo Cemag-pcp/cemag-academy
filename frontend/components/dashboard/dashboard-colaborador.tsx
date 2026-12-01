@@ -35,6 +35,10 @@ export function DashboardColaborador() {
     .filter(c => c.prazo && c.status !== 'concluido')
     .sort((a, b) => new Date(a.prazo!).getTime() - new Date(b.prazo!).getTime())[0]
 
+  // Pendente = ainda falta fazer algo: não concluída, não reprovada e abaixo de 100%
+  const pendentes = data.cursos.filter(c =>
+    c.status !== 'concluido' && c.status !== 'reprovado' && c.percentual < 100)
+
   const statusColor: Record<string, string> = {
     nao_iniciado: 'bg-muted text-muted-foreground',
     em_andamento: 'bg-primary/10 text-primary border-primary/20',
@@ -124,13 +128,17 @@ export function DashboardColaborador() {
         </Card>
       </div>
 
-      {/* Meus cursos */}
+      {/* Meus cursos: só o que falta fazer (sem 100%, concluídas e reprovadas) */}
       <Card>
         <CardHeader className="pb-3">
           <div className="flex items-center justify-between">
             <div>
               <CardTitle className="text-base">Meus Treinamentos</CardTitle>
-              <CardDescription>Acompanhe seu progresso em cada trilha</CardDescription>
+              <CardDescription>
+                {pendentes.length === 0
+                  ? 'Nenhuma trilha pendente'
+                  : `${pendentes.length} ${pendentes.length === 1 ? 'trilha pendente' : 'trilhas pendentes'} — prazos mais próximos primeiro`}
+              </CardDescription>
             </div>
             <Button variant="outline" size="sm" onClick={() => router.push('/cursos')}>
               Ver todos
@@ -138,50 +146,51 @@ export function DashboardColaborador() {
           </div>
         </CardHeader>
         <CardContent>
-          {data.cursos.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-6">Nenhuma trilha atribuída ainda.</p>
+          {pendentes.length === 0 ? (
+            <p className="text-sm text-muted-foreground text-center py-6">Você está em dia com suas trilhas.</p>
           ) : (
-            <div className="space-y-3">
-              {data.cursos.map(curso => {
-                const status = curso.status
-                const percentual = curso.percentual
-                return (
-                  <div key={curso.id} className="flex items-center gap-4 p-4 rounded-xl border border-border hover:border-primary/30 hover:bg-primary/3 transition-all group cursor-pointer"
-                    onClick={() => router.push(`/cursos/${curso.id}`)}>
-                    <div className="flex items-center justify-center w-10 h-10 rounded-lg bg-primary/10 flex-shrink-0">
-                      <BookOpen className="w-5 h-5 text-primary" />
+            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
+              {pendentes.map(curso => (
+                <div
+                  key={curso.cursoId}
+                  className="group flex flex-col rounded-xl border border-border overflow-hidden hover:shadow-md hover:border-primary/30 transition-all cursor-pointer"
+                  onClick={() => router.push(`/cursos/${curso.cursoId}`)}
+                >
+                  <div className="h-1.5 bg-primary" />
+                  <div className="flex flex-col flex-1 p-4">
+                    <div className="flex items-center gap-2 flex-wrap mb-2">
+                      {curso.categoria && (
+                        <Badge variant="outline" className="text-[10px]">{curso.categoria}</Badge>
+                      )}
+                      {curso.obrigatorio && (
+                        <Badge variant="outline" className="text-[10px] border-destructive/30 text-destructive">
+                          Obrigatório
+                        </Badge>
+                      )}
+                      <Badge className={`text-[10px] border ml-auto ${statusColor[curso.status]}`}>{statusLabel[curso.status]}</Badge>
                     </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2 mb-1">
-                        <p className="text-sm font-medium truncate">{curso.titulo}</p>
-                        {curso.obrigatorio && (
-                          <Badge variant="outline" className="text-[9px] px-1.5 border-destructive/30 text-destructive flex-shrink-0">
-                            Obrigatório
-                          </Badge>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <Progress value={percentual} className="flex-1 h-1.5" />
-                        <span className="text-xs font-medium text-muted-foreground w-8 text-right">{percentual}%</span>
-                      </div>
-                      <div className="flex items-center gap-3 mt-1">
-                        <span className="text-[10px] text-muted-foreground">{curso.cargaHoraria}h</span>
-                        {curso.prazo && (
-                          <span className="text-[10px] text-muted-foreground">Prazo: {new Date(curso.prazo).toLocaleDateString('pt-BR')}</span>
-                        )}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-2 flex-shrink-0">
-                      <Badge className={`text-[10px] border ${statusColor[status]}`}>{statusLabel[status]}</Badge>
-                      {status !== 'concluido' && (
-                        <Button size="sm" className="h-7 w-7 p-0" variant="ghost">
-                          <Play className="w-3 h-3" />
-                        </Button>
+                    <p className="text-sm font-semibold leading-tight line-clamp-2 group-hover:text-primary transition-colors">
+                      {curso.titulo}
+                    </p>
+                    <div className="flex items-center gap-3 text-xs text-muted-foreground mt-2">
+                      <span className="flex items-center gap-1"><Clock className="w-3 h-3" />{curso.cargaHoraria}h</span>
+                      {curso.prazo && (
+                        <span>Prazo: {new Date(curso.prazo).toLocaleDateString('pt-BR')}</span>
                       )}
                     </div>
+                    <div className="mt-auto pt-4">
+                      <div className="flex items-center gap-3">
+                        <Progress value={curso.percentual} className="flex-1 h-1.5" />
+                        <span className="text-xs font-medium text-muted-foreground w-8 text-right">{curso.percentual}%</span>
+                      </div>
+                      <Button size="sm" className="w-full mt-3 gap-1.5 h-8">
+                        <Play className="w-3 h-3" />
+                        {curso.status === 'nao_iniciado' ? 'Começar' : 'Continuar'}
+                      </Button>
+                    </div>
                   </div>
-                )
-              })}
+                </div>
+              ))}
             </div>
           )}
         </CardContent>

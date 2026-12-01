@@ -25,7 +25,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { label: 'Home',             href: '/dashboard',    icon: LayoutDashboard, roles: ['rh', 'gestor', 'colaborador'] },
-  { label: 'Gerenciar Trilhas', href: '/cursos',       icon: BookOpen,        roles: ['rh', 'gestor', 'colaborador'] },
+  { label: 'Minhas Trilhas', href: '/cursos',       icon: BookOpen,        roles: ['rh', 'gestor', 'colaborador'] },
   { label: 'Meu Time',         href: '/meu-time',     icon: UsersRound,      roles: ['gestor', 'rh'] },
   { label: 'Avaliações',       href: '/avaliacoes',   icon: ClipboardCheck,  roles: ['rh', 'gestor'] },
   { label: 'Eficácia',         href: '/eficacia',     icon: BadgeCheck,      roles: ['rh', 'gestor'] },

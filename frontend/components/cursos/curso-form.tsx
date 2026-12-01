@@ -45,7 +45,7 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
   const [cargosAlvo, setCargosAlvo] = useState<string[]>([])
   // Funcionários atribuídos diretamente (além do público por setor/cargo)
   const [colaboradoresAlvo, setColaboradoresAlvo] = useState<string[]>([])
-  const [apiUsuarios, setApiUsuarios] = useState<{ id: string; nome: string; matricula: string; departamento: string; ativo: boolean }[]>([])
+  const [apiUsuarios, setApiUsuarios] = useState<{ id: string; nome: string; matricula: string; departamento: string; ativo: boolean; avatar: string | null }[]>([])
   const { cargos: apiCargos, fetchCargos } = useCargos()
   const [modulos, setModulos] = useState([
     { id: '1', titulo: 'Módulo 1', aulas: [{ id: '1a', titulo: '', tipo: 'video', conteudo: '', duracao: 15, arquivo: null as File | null }] }
@@ -73,7 +73,7 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
       const items = res?.results ?? res ?? []
       setApiUsuarios(items.map((u: any) => ({
         id: String(u.id), nome: u.nome, matricula: u.matricula ?? '',
-        departamento: u.departamento ?? '', ativo: u.status === 'ativo',
+        departamento: u.departamento ?? '', ativo: u.status === 'ativo', avatar: u.avatar ?? null,
       })))
     }).catch(() => {})
   }, [fetchCargos])
@@ -104,6 +104,7 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
       value: u.id,
       label: `${u.nome}${u.matricula ? ` (${u.matricula})` : ''}${u.ativo ? '' : ' · inativo'}`,
       group: u.departamento || 'Sem setor',
+      avatar: u.avatar,
     }))
     .sort((a, b) => a.group.localeCompare(b.group) || a.label.localeCompare(b.label))
   const nomeDoUsuario = new Map(apiUsuarios.map(u => [u.id, u.nome]))

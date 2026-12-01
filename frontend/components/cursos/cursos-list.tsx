@@ -29,7 +29,7 @@ function mapCursoLista(raw: any): CursoComProgresso {
 
 interface Filtros {
   categorias: string[]
-  criadores: { id: string; nome: string }[]
+  criadores: { id: string; nome: string; avatar?: string | null }[]
 }
 
 const POR_PAGINA = 9
@@ -172,7 +172,7 @@ export function CursosList() {
             options={[
               { value: 'todos', label: 'Todos os criadores' },
               { value: '__me__', label: 'Criados por mim' },
-              ...filtros.criadores.filter(c => c.id !== user.id).map(c => ({ value: c.id, label: c.nome })),
+              ...filtros.criadores.filter(c => c.id !== user.id).map(c => ({ value: c.id, label: c.nome, avatar: c.avatar ?? null })),
             ]}
             placeholder="Criado por"
             searchPlaceholder="Buscar criador..."

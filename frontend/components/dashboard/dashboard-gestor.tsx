@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useRouter } from 'next/navigation'
 import { useDashboardGestor } from '@/lib/use-dashboard'
+import { MinhasTrilhasPendentes } from './minhas-trilhas-pendentes'
 
 export function DashboardGestor() {
   const router = useRouter()
@@ -25,6 +26,11 @@ export function DashboardGestor() {
       </div>
     )
   }
+
+  // Membros com trilhas ainda não concluídas, mais pendências primeiro
+  const comPendencia = data.progressoEquipe
+    .filter(m => m.totalCursos > m.concluidos)
+    .sort((a, b) => (b.totalCursos - b.concluidos) - (a.totalCursos - a.concluidos) || a.nome.localeCompare(b.nome))
 
   return (
     <div className="p-6 space-y-6">
@@ -84,91 +90,104 @@ export function DashboardGestor() {
         </Card>
       </div>
 
-      {/* Progresso da equipe */}
-      <Card>
-        <CardHeader className="pb-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <CardTitle className="text-base">Progresso da Equipe</CardTitle>
-              <CardDescription>Acompanhamento individual de treinamentos</CardDescription>
-            </div>
-          </div>
-        </CardHeader>
-        <CardContent>
-          {data.progressoEquipe.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-6">Nenhum colaborador encontrado no seu departamento.</p>
-          ) : (
-            <div className="space-y-4">
-              {data.progressoEquipe.map(membro => (
-                <div key={membro.id} className="flex items-center gap-4 p-3 rounded-lg border border-border hover:bg-muted/30 transition-colors">
-                  <div className="flex items-center justify-center w-9 h-9 rounded-full bg-primary/10 text-primary font-semibold text-sm flex-shrink-0">
-                    {membro.nome.split(' ').map((n: string) => n[0]).join('').slice(0, 2)}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-1">
-                      <p className="text-sm font-medium truncate">{membro.nome}</p>
-                      <Badge variant={membro.status === 'ativo' ? 'outline' : 'secondary'} className="text-[10px] px-1.5">
-                        {membro.status}
-                      </Badge>
-                    </div>
-                    <p className="text-xs text-muted-foreground">{membro.cargo}</p>
-                    <div className="flex items-center gap-3 mt-2">
-                      <Progress value={membro.media} className="flex-1 h-1.5" />
-                      <span className="text-xs font-medium w-8 text-right">{membro.media}%</span>
-                    </div>
-                  </div>
-                  <div className="text-right flex-shrink-0">
-                    <p className="text-xs font-bold text-primary">{membro.concluidos}/{membro.totalCursos}</p>
-                    <p className="text-[10px] text-muted-foreground">concluídos</p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
+      <MinhasTrilhasPendentes />
 
-      {/* Avaliações pendentes */}
-      {data.avaliacoesPendentesDetalhe.length > 0 && (
-        <Card>
+      {/* Progresso da equipe (compacto, com rolagem) + Pendências ao lado */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+        <Card className="lg:col-span-2 gap-0">
           <CardHeader className="pb-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle className="text-base">Avaliações Aguardando Revisão</CardTitle>
-                <CardDescription>Respostas abertas que precisam de sua avaliação</CardDescription>
-              </div>
-              <Button size="sm" variant="outline" onClick={() => router.push('/avaliacoes')}>
-                Ver todas
-              </Button>
-            </div>
+            <CardTitle className="text-base">Progresso da Equipe</CardTitle>
+            <CardDescription>Acompanhamento individual de treinamentos</CardDescription>
           </CardHeader>
           <CardContent>
-            <div className="space-y-3">
-              {data.avaliacoesPendentesDetalhe.slice(0, 3).map((p) => (
-                <div key={p.id} className="flex items-center justify-between p-3 rounded-lg bg-warning/5 border border-warning/20">
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-full bg-warning/20 text-warning-foreground flex items-center justify-center text-sm font-semibold">
-                      {p.colaborador.charAt(0)}
+            {data.progressoEquipe.length === 0 ? (
+              <p className="text-sm text-muted-foreground text-center py-6">Nenhum colaborador encontrado no seu departamento.</p>
+            ) : (
+              <div className="max-h-[420px] overflow-y-auto -mx-2 px-2 divide-y divide-border">
+                {data.progressoEquipe.map(membro => (
+                  <div key={membro.id} className="flex items-center gap-3 py-2">
+                    <div className="flex items-center justify-center w-7 h-7 rounded-full bg-primary/10 text-primary font-semibold text-[11px] flex-shrink-0">
+                      {membro.nome.split(' ').map((n: string) => n[0]).join('').slice(0, 2)}
                     </div>
-                    <div>
-                      <p className="text-sm font-medium">{p.colaborador}</p>
-                      <p className="text-xs text-muted-foreground">{p.curso}</p>
+                    <div className="min-w-0 w-40 sm:w-56 flex-shrink-0">
+                      <p className="text-xs font-medium truncate" title={membro.nome}>{membro.nome}</p>
+                      <p className="text-[10px] text-muted-foreground truncate">{membro.cargo}</p>
                     </div>
+                    <Progress value={membro.media} className="flex-1 h-1.5" />
+                    <span className="text-xs font-medium w-9 text-right">{membro.media}%</span>
+                    <span className="text-[11px] text-muted-foreground w-12 text-right" title="Trilhas concluídas / atribuídas">
+                      {membro.concluidos}/{membro.totalCursos}
+                    </span>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Badge className="bg-warning/20 text-warning-foreground border-warning/30 text-[10px]">
-                      Pendente
-                    </Badge>
-                    <Button size="sm" className="h-7 text-xs" onClick={() => router.push('/avaliacoes')}>
-                      Avaliar
-                    </Button>
-                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card className="gap-0">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base">Pendências</CardTitle>
+            <CardDescription>O que precisa da sua atenção</CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {/* Provas com questões abertas esperando correção */}
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  Avaliações para corrigir ({data.avaliacoesPendentesDetalhe.length})
+                </p>
+                {data.avaliacoesPendentesDetalhe.length > 0 && (
+                  <Button size="sm" variant="ghost" className="h-6 text-xs px-2" onClick={() => router.push('/avaliacoes')}>
+                    Ver todas
+                  </Button>
+                )}
+              </div>
+              {data.avaliacoesPendentesDetalhe.length === 0 ? (
+                <p className="text-xs text-muted-foreground">Nenhuma avaliação aguardando.</p>
+              ) : (
+                <div className="space-y-1.5">
+                  {data.avaliacoesPendentesDetalhe.slice(0, 4).map(p => (
+                    <button
+                      key={p.progressoId}
+                      type="button"
+                      onClick={() => router.push(`/avaliacoes/revisar/${p.progressoId}`)}
+                      className="w-full flex items-center gap-2 p-2 rounded-md bg-warning/5 border border-warning/20 text-left hover:bg-warning/10 transition-colors"
+                    >
+                      <ClipboardCheck className="w-3.5 h-3.5 text-warning-foreground flex-shrink-0" />
+                      <span className="min-w-0">
+                        <span className="block text-xs font-medium truncate">{p.colaborador}</span>
+                        <span className="block text-[10px] text-muted-foreground truncate">{p.curso}</span>
+                      </span>
+                    </button>
+                  ))}
                 </div>
-              ))}
+              )}
+            </div>
+
+            {/* Quem do time ainda tem trilhas a concluir */}
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground mb-2">
+                Com trilhas a concluir ({comPendencia.length})
+              </p>
+              {comPendencia.length === 0 ? (
+                <p className="text-xs text-muted-foreground">O time está em dia.</p>
+              ) : (
+                <div className="space-y-1.5 max-h-56 overflow-y-auto">
+                  {comPendencia.map(m => (
+                    <div key={m.id} className="flex items-center justify-between gap-2 text-xs">
+                      <span className="truncate" title={m.nome}>{m.nome}</span>
+                      <Badge variant="outline" className="text-[10px] flex-shrink-0 border-warning/40">
+                        {m.totalCursos - m.concluidos} {m.totalCursos - m.concluidos === 1 ? 'pendente' : 'pendentes'}
+                      </Badge>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </CardContent>
         </Card>
-      )}
+      </div>
     </div>
   )
 }

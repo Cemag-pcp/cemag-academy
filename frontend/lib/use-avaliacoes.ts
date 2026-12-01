@@ -7,6 +7,10 @@ export interface AvaliacaoResposta {
   questaoId: string
   questaoTexto: string
   resposta: string
+  /** Quanto a questão vale (limite da pontuação) */
+  peso: number
+  /** Pontos dados numa correção anterior */
+  pontosRecebidos: number | null
 }
 
 export interface AvaliacaoItem {
@@ -36,6 +40,8 @@ function mapAvaliacao(raw: any): AvaliacaoItem {
       questaoId: String(r.questao_id),
       questaoTexto: r.questao_texto ?? 'Questão',
       resposta: r.resposta ?? '',
+      peso: Number(r.peso ?? 0),
+      pontosRecebidos: r.pontos_recebidos == null ? null : Number(r.pontos_recebidos),
     })),
     atualizadoEm: raw.atualizado_em ?? '',
   }
@@ -66,14 +72,18 @@ export function useAvaliacoes() {
 
   async function reviewAvaliacao(
     id: string,
-    opts: { status: 'aprovado' | 'reprovado'; nota: number; feedback: string }
+    opts: { status: 'aprovado' | 'reprovado'; pontos: Record<string, number>; feedback: string }
   ) {
-    await api.patch(`/progress/${id}/feedback/`, {
+    // A nota final é calculada no servidor (objetivas + pontos das abertas, cada uma até o peso)
+    const raw = await api.patch<any>(`/progress/${id}/feedback/`, {
       status_avaliacao: opts.status,
-      nota_avaliacao: opts.nota,
+      respostas_abertas_avaliadas: Object.entries(opts.pontos).map(([questao_id, pontos_recebidos]) => ({
+        questao_id, pontos_recebidos,
+      })),
       feedback: opts.feedback,
     })
     await load()
+    return { nota: raw?.nota_avaliacao as number | null }
   }
 
   return { avaliacoes, loading, reviewAvaliacao, reload: load }

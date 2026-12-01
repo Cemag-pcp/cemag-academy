@@ -13,6 +13,7 @@ import {
   ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line
 } from 'recharts'
 import { useDashboardRH } from '@/lib/use-dashboard'
+import { MinhasTrilhasPendentes } from './minhas-trilhas-pendentes'
 
 const COLORS = ['#E86A2A', '#374151', '#6B7280', '#9CA3AF', '#D1D5DB']
 
@@ -72,6 +73,8 @@ export function DashboardRH() {
         <StatCard icon={Award} label="Certificados Emitidos" value={data.certificadosEmitidos} sub="total acumulado" trend={{ value: 12, label: 'este mês' }} />
         <StatCard icon={ClipboardList} label="Avaliações Pendentes" value={data.avaliacoesPendentes} sub="aguardando revisão do gestor" />
       </div>
+
+      <MinhasTrilhasPendentes />
 
       {/* Segunda linha de KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">

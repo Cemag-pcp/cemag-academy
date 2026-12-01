@@ -7,11 +7,14 @@ import { cn } from '@/lib/utils'
 import {
   Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList,
 } from '@/components/ui/command'
+import { PessoaAvatar } from '@/components/ui/pessoa-avatar'
 
 export interface MultiSelectOption {
   value: string
   label: string
   group?: string   // agrupa a lista (ex.: setor do cargo); um mesmo value pode aparecer em vários grupos
+  /** Opção que é uma pessoa: mostra a foto (null/'' = avatar vazio). Ausente = sem avatar. */
+  avatar?: string | null
 }
 
 interface SearchableMultiSelectProps {
@@ -163,6 +166,7 @@ export function SearchableMultiSelect({
                       >
                         {marcado && <Check className="size-3" />}
                       </div>
+                      {'avatar' in option && <PessoaAvatar src={option.avatar} />}
                       <span className="truncate">{option.label}</span>
                     </CommandItem>
                   )

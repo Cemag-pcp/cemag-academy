@@ -17,12 +17,14 @@ class CourseProgressSerializer(serializers.ModelSerializer):
         for item in obj.respostas_abertas:
             questao_id = item.get('questao_id')
             resposta   = item.get('resposta', '')
+            peso = item.get('peso') or 0
             try:
                 q = Question.objects.get(id=questao_id)
-                texto = q.texto
+                texto, peso = q.texto, q.peso
             except Exception:
                 texto = 'Questão'
-            result.append({'questao_id': questao_id, 'questao_texto': texto, 'resposta': resposta})
+            result.append({'questao_id': questao_id, 'questao_texto': texto, 'resposta': resposta,
+                           'peso': peso, 'pontos_recebidos': item.get('pontos_recebidos')})
         return result
 
     class Meta:

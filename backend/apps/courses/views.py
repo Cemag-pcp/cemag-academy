@@ -60,14 +60,16 @@ class CourseViewSet(viewsets.ModelViewSet):
         """Opções dos filtros da tela (categorias e criadores das trilhas visíveis)."""
         qs = self._visiveis()
         categorias = sorted({c for c in qs.values_list('categoria', flat=True) if c})
+        from django.core.files.storage import default_storage
         criadores = sorted(
-            {(str(i), n) for i, n in qs.exclude(criado_por__isnull=True)
-             .values_list('criado_por_id', 'criado_por__nome')},
+            {(str(i), n, a or '') for i, n, a in qs.exclude(criado_por__isnull=True)
+             .values_list('criado_por_id', 'criado_por__nome', 'criado_por__avatar')},
             key=lambda x: x[1].lower(),
         )
         return Response({
             'categorias': categorias,
-            'criadores': [{'id': i, 'nome': n} for i, n in criadores],
+            'criadores': [{'id': i, 'nome': n, 'avatar': default_storage.url(a) if a else None}
+                          for i, n, a in criadores],
         })
 
     def get_serializer_class(self):

@@ -34,7 +34,23 @@ def _drive_proxy_response(drive_id: str):
         return Response({'detail': str(exc)}, status=400)
     except Exception as exc:
         from rest_framework.response import Response
+        # 404/403 do Google = arquivo apagado ou não compartilhado com a conta do sistema
+        codigo = getattr(getattr(exc, 'resp', None), 'status', None)
+        if codigo in (403, 404):
+            return Response({'detail': (
+                'O arquivo não foi encontrado no Google Drive ou não está compartilhado com o sistema. '
+                'Peça a quem cadastrou a trilha para compartilhar o arquivo (ou a pasta) com '
+                f'{_email_do_sistema()} como Leitor.'
+            )}, status=404)
         return Response({'detail': f'Erro ao acessar o Drive: {exc}'}, status=502)
+
+
+def _email_do_sistema():
+    try:
+        from apps.courses.drive_utils import _get_drive_service
+        return _get_drive_service()._http.credentials.service_account_email
+    except Exception:
+        return 'a conta de serviço do sistema'
 
 
 # Tipo de arquivo exibido na tela, derivado do mime type (mesma regra do frontend:

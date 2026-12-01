@@ -20,6 +20,7 @@ import {
 import { toast } from 'sonner'
 import { useAuth } from '@/lib/auth-context'
 import { useAvaliacoes, type AvaliacaoItem } from '@/lib/use-avaliacoes'
+import { CorrecaoAbertas, pontosIniciais, pontosValidos, type PontosAbertas } from '@/components/avaliacoes/correcao-abertas'
 
 const statusConfig: Record<string, { label: string; color: string }> = {
   pendente: { label: 'Pendente', color: 'bg-warning/10 text-warning-foreground border-warning/20' },
@@ -177,7 +178,7 @@ export function AvaliacoesList({ abrirId }: { abrirId?: string } = {}) {
   const [filter, setFilter] = useState('pendente')
   const [selected, setSelected] = useState<AvaliacaoItem | null>(null)
   const [respostasDe, setRespostasDe] = useState<string | null>(null)
-  const [nota, setNota] = useState('0')
+  const [pontos, setPontos] = useState<PontosAbertas>({})
   const [feedback, setFeedback] = useState('')
   const [processing, setProcessing] = useState(false)
   const [abertoViaLink, setAbertoViaLink] = useState(false)
@@ -194,7 +195,7 @@ export function AvaliacoesList({ abrirId }: { abrirId?: string } = {}) {
     const pendente = !alvo.statusAvaliacao || alvo.statusAvaliacao === 'pendente'
     if (!pendente) setFilter('todos')
     setSelected(alvo)
-    setNota(String(alvo.notaAvaliacao ?? 0))
+    setPontos(pontosIniciais(alvo))
     setFeedback(alvo.feedbackGestor ?? '')
   }, [abrirId, abertoViaLink, loading, avaliacoes])
 
@@ -221,7 +222,7 @@ export function AvaliacoesList({ abrirId }: { abrirId?: string } = {}) {
 
   function handleSelect(av: AvaliacaoItem, n: string, f: string) {
     setSelected(av)
-    setNota(n)
+    setPontos(pontosIniciais(av))
     setFeedback(f)
   }
 
@@ -229,20 +230,26 @@ export function AvaliacoesList({ abrirId }: { abrirId?: string } = {}) {
     if (!selected) return
     setProcessing(true)
     try {
-      await reviewAvaliacao(selected.id, {
+      const pontosOk = pontosValidos(selected, pontos)
+      if (!pontosOk) {
+        toast.error('Informe a pontuação de cada questão, entre 0 e o valor dela.')
+        return
+      }
+      const { nota } = await reviewAvaliacao(selected.id, {
         status: aprovar ? 'aprovado' : 'reprovado',
-        nota: Number(nota),
+        pontos: pontosOk,
         feedback,
       })
+      const notaTxt = nota == null ? '' : ` Nota final: ${nota.toLocaleString('pt-BR')}.`
       toast.success(aprovar
-        ? `Avaliação aprovada! Nota ${nota} atribuída.`
-        : 'Avaliação reprovada. Feedback enviado ao colaborador.'
+        ? `Avaliação aprovada!${notaTxt}`
+        : `Avaliação reprovada.${notaTxt} Feedback enviado ao colaborador.`
       )
       setSelected(null)
       setFeedback('')
-      setNota('0')
-    } catch {
-      toast.error('Erro ao salvar avaliação. Tente novamente.')
+      setPontos({})
+    } catch (e: any) {
+      toast.error(e?.message ?? 'Erro ao salvar avaliação. Tente novamente.')
     } finally {
       setProcessing(false)
     }
@@ -313,29 +320,17 @@ export function AvaliacoesList({ abrirId }: { abrirId?: string } = {}) {
           </DialogHeader>
 
           <div className="space-y-5 py-2">
-            {selected?.respostasComTexto.map((r, i) => (
-              <div key={r.questaoId} className="space-y-2">
-                <p className="text-sm font-semibold">{i + 1}. {r.questaoTexto}</p>
-                <div className="bg-muted/40 rounded-lg p-4 text-sm leading-relaxed">{r.resposta}</div>
-              </div>
-            ))}
+            {selected && (
+              <CorrecaoAbertas
+                item={selected}
+                pontos={pontos}
+                onChange={setPontos}
+                editavel={isReviewer && (!selected.statusAvaliacao || selected.statusAvaliacao === 'pendente')}
+              />
+            )}
 
             {isReviewer && (!selected?.statusAvaliacao || selected?.statusAvaliacao === 'pendente') && (
               <>
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label>Nota (0–10)</Label>
-                    <Input
-                      type="number"
-                      min={0}
-                      max={10}
-                      step={0.5}
-                      value={nota}
-                      onChange={e => setNota(e.target.value)}
-                      className="mt-1"
-                    />
-                  </div>
-                </div>
                 <div>
                   <Label>Feedback para o colaborador (opcional)</Label>
                   <Textarea

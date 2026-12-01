@@ -249,7 +249,7 @@ export function SetoresTab() {
                 id="dep-gestor"
                 value={form.gestor || '__none__'}
                 onValueChange={v => setForm(f => ({ ...f, gestor: v === '__none__' ? '' : v }))}
-                options={[{ value: '__none__', label: 'Sem gestor' }, ...gestores.map(g => ({ value: g.id, label: g.nome }))]}
+                options={[{ value: '__none__', label: 'Sem gestor' }, ...gestores.map(g => ({ value: g.id, label: g.nome, avatar: g.avatar }))]}
                 placeholder="Sem gestor"
                 searchPlaceholder="Buscar gestor..."
                 emptyText="Nenhum gestor encontrado."

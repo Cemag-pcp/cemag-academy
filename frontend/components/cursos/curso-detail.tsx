@@ -85,7 +85,10 @@ function DriveProxyViewer({ conteudo, titulo }: { conteudo: string; titulo: stri
         const res     = await fetch(`${base}/acervo/drive-proxy/${driveId}/`, {
           headers: { Authorization: `Bearer ${token}` },
         })
-        if (!res.ok) throw new Error(`Erro ${res.status}`)
+        if (!res.ok) {
+          const corpo = await res.json().catch(() => null)
+          throw new Error(corpo?.detail || `Erro ${res.status}`)
+        }
         const blob = await res.blob()
         objectUrl  = URL.createObjectURL(blob)
         setBlobUrl(objectUrl)
@@ -222,6 +225,9 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
   const [selectedDriveFile, setSelectedDriveFile] = useState<DriveFile | null>(null)
   const [showConfirmAvaliacao, setShowConfirmAvaliacao] = useState(false)
   const [showConfirmAbandonar, setShowConfirmAbandonar] = useState(false)
+  // Enquanto marca/desmarca um material, o botão mostra o carregando e ignora novos cliques
+  const [salvandoConclusao, setSalvandoConclusao] = useState(false)
+  const salvandoRef = useRef(false)
 
   const isAdmin = user?.role === 'rh' || user?.role === 'gestor'
 
@@ -345,7 +351,20 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
     if (e) abrirEtapa(e)
   }
 
-  async function toggleLesson(id: string) {
+  async function comTrava(fn: () => Promise<void>) {
+    if (salvandoRef.current) return
+    salvandoRef.current = true
+    setSalvandoConclusao(true)
+    try { await fn() } finally {
+      salvandoRef.current = false
+      setSalvandoConclusao(false)
+    }
+  }
+
+  function toggleLesson(id: string) { return comTrava(() => toggleLessonAgora(id)) }
+  function toggleDriveFile(driveId: string) { return comTrava(() => toggleDriveFileAgora(driveId)) }
+
+  async function toggleLessonAgora(id: string) {
     const wasCompleted = completedLessons.has(id)
     
     try {
@@ -373,7 +392,7 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
     }
   }
 
-  async function toggleDriveFile(driveId: string) {
+  async function toggleDriveFileAgora(driveId: string) {
     const wasDone = completedDriveFiles.has(driveId)
     try {
       if (!wasDone) {
@@ -787,8 +806,11 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
                   onClick={() => toggleDriveFile(selectedDriveFile.drive_id)}
                   variant={completedDriveFiles.has(selectedDriveFile.drive_id) ? 'outline' : 'default'}
                   className="gap-2"
+                  disabled={salvandoConclusao}
                 >
-                  {completedDriveFiles.has(selectedDriveFile.drive_id) ? (
+                  {salvandoConclusao ? (
+                    <><Loader2 className="w-4 h-4 animate-spin" /> Salvando…</>
+                  ) : completedDriveFiles.has(selectedDriveFile.drive_id) ? (
                     <><CheckCircle2 className="w-4 h-4" /> Concluído</>
                   ) : (
                     <><Circle className="w-4 h-4" /> Marcar como Concluído</>
@@ -888,8 +910,11 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
                       onClick={() => toggleLesson(selectedLesson.id)}
                       variant={completedLessons.has(selectedLesson.id) ? 'outline' : 'default'}
                       className="gap-2"
+                      disabled={salvandoConclusao}
                     >
-                      {completedLessons.has(selectedLesson.id) ? (
+                      {salvandoConclusao ? (
+                        <><Loader2 className="w-4 h-4 animate-spin" /> Salvando…</>
+                      ) : completedLessons.has(selectedLesson.id) ? (
                         <><CheckCircle2 className="w-4 h-4" /> Concluída</>
                       ) : (
                         <><Circle className="w-4 h-4" /> Marcar como Concluída</>
@@ -1011,14 +1036,12 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
                                 sel ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/40'
                               )}>
                                 <input
-                                  type="checkbox"
+                                  type="radio"
+                                  name={`questao-${q.id}`}
                                   checked={sel}
                                   onChange={() => {
-                                    setSelectedOptions(prev => {
-                                      const arr = prev[q.id] ?? []
-                                      const next = sel ? arr.filter(x => x !== op.id) : [...arr, op.id]
-                                      return { ...prev, [q.id]: next }
-                                    })
+                                    // Uma alternativa por questão
+                                    setSelectedOptions(prev => ({ ...prev, [q.id]: [op.id] }))
                                   }}
                                   className="accent-primary"
                                 />
@@ -1267,6 +1290,7 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
             posicao={idx + 1}
             total={itens.length}
             concluido={concluido}
+            salvando={salvandoConclusao}
             onAnterior={idx > 0 ? () => irPara(idx - 1) : undefined}
             onProximo={proximoLiberado ? () => irPara(idx + 1) : undefined}
             dicaProximo={idx < itens.length - 1 && !proximoLiberado ? 'Marque este material como concluído para liberar o próximo.' : undefined}
@@ -1441,7 +1465,7 @@ function SumarioFoco({ grupos, concluidos, total }: { grupos: GrupoFoco[]; concl
 
 /** Tela cheia só com o material: barra fina no topo, sumário à esquerda e o conteúdo ocupando o resto. */
 function ModoFoco({
-  titulo, trilha, sumario, concluidos, posicao, total, concluido, onAnterior, onProximo, dicaProximo, onConcluir, onSair, children,
+  titulo, trilha, sumario, concluidos, posicao, total, concluido, salvando = false, onAnterior, onProximo, dicaProximo, onConcluir, onSair, children,
 }: {
   titulo: string
   trilha: string
@@ -1455,6 +1479,8 @@ function ModoFoco({
   /** Por que o "Próximo" está bloqueado (sequência obrigatória) */
   dicaProximo?: string
   onConcluir: () => void
+  /** Marcando/desmarcando o material: mostra o carregando e bloqueia o botão */
+  salvando?: boolean
   onSair: () => void
   children: React.ReactNode
 }) {
@@ -1485,9 +1511,9 @@ function ModoFoco({
         <Button size="sm" variant="ghost" onClick={onProximo} disabled={!onProximo} title={dicaProximo ?? 'Próximo material'}>
           <span className="hidden sm:inline mr-1">Próximo</span><ChevronRight className="w-4 h-4" />
         </Button>
-        <Button size="sm" variant={concluido ? 'outline' : 'default'} className="gap-1.5" onClick={onConcluir}>
-          {concluido ? <CheckCircle2 className="w-4 h-4" /> : <Circle className="w-4 h-4" />}
-          <span className="hidden sm:inline">{concluido ? 'Concluído' : 'Marcar como concluído'}</span>
+        <Button size="sm" variant={concluido ? 'outline' : 'default'} className="gap-1.5" onClick={onConcluir} disabled={salvando}>
+          {salvando ? <Loader2 className="w-4 h-4 animate-spin" /> : concluido ? <CheckCircle2 className="w-4 h-4" /> : <Circle className="w-4 h-4" />}
+          <span className="hidden sm:inline">{salvando ? 'Salvando…' : concluido ? 'Concluído' : 'Marcar como concluído'}</span>
         </Button>
         <Button size="sm" variant="ghost" onClick={onSair} title="Sair do modo foco (Esc)" className="gap-1.5">
           <X className="w-4 h-4" /><span className="hidden sm:inline">Sair</span>

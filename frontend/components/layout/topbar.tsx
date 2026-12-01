@@ -37,7 +37,7 @@ const TITULOS_ROTA: [string, string][] = [
 
 function tituloDaRota(pathname: string, role: Role): string {
   if (pathname === '/cursos' || pathname.startsWith('/cursos/')) {
-    return 'Gerenciar Trilhas'
+    return 'Minhas Trilhas'
   }
   const achado = TITULOS_ROTA.find(([rota]) => pathname === rota || pathname.startsWith(rota + '/'))
   return achado?.[1] ?? ''

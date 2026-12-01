@@ -332,7 +332,16 @@ class CourseProgressViewSet(viewsets.ModelViewSet):
 
         serializer = SubmitAssessmentSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        respostas = {str(r['questao_id']): r.get('resposta') for r in serializer.validated_data['respostas']}
+        # Múltipla escolha chega como opcoes_ids (lista com a alternativa marcada);
+        # aberta chega como resposta (texto). Questão sem nada marcado fica de fora.
+        respostas = {}
+        for r in serializer.validated_data['respostas']:
+            valor = r.get('resposta')
+            if not valor:
+                opcoes = r.get('opcoes_ids') or []
+                valor = opcoes[0] if isinstance(opcoes, list) and opcoes else None
+            if valor:
+                respostas[str(r['questao_id'])] = valor
 
         progress.tentativas_realizadas += 1
 
@@ -465,60 +474,44 @@ class CourseProgressViewSet(viewsets.ModelViewSet):
         if 'feedback' in request.data:
             progress.feedback_gestor = request.data['feedback']
 
-        # Se está revisando questões abertas com pontuações
+        # Correção das questões abertas: pontos de cada uma entre 0 e o peso da questão.
+        # A nota final é calculada aqui (objetivas + abertas); a decisão de aprovar/reprovar
+        # vem do gestor ou, se ele não mandar, da nota mínima da avaliação.
         respostas_abertas_avaliadas = request.data.get('respostas_abertas_avaliadas')
+        novo_status = request.data.get('status_avaliacao')
         if respostas_abertas_avaliadas:
-            # Pontos das abertas já somados numa revisão anterior (para não contar duas vezes)
+            avaliacao = getattr(curso, 'avaliacao', None)
+            if not avaliacao:
+                return Response({'detail': 'Esta trilha não tem avaliação.'}, status=400)
+            pesos = {str(q.id): q.peso for q in avaliacao.questoes.all()}
+            for r in respostas_abertas_avaliadas:
+                teto = pesos.get(str(r.get('questao_id')), 0)
+                try:
+                    pontos = float(r.get('pontos_recebidos') or 0)
+                except (TypeError, ValueError):
+                    return Response({'detail': 'Pontuação inválida.'}, status=400)
+                if pontos < 0 or pontos > teto:
+                    return Response({'detail': f'A pontuação de cada questão deve ficar entre 0 e o peso dela ({teto:g}).'},
+                                    status=400)
+                r['pontos_recebidos'] = pontos
+
+            # Pontos das abertas já somados numa correção anterior (para não contar duas vezes)
             pontos_anteriores = sum(
                 float(r.get('pontos_recebidos') or 0) for r in (progress.respostas_abertas or [])
             )
-            progress.respostas_abertas = respostas_abertas_avaliadas
+            # Mantém resposta e peso gravados no envio; só acrescenta os pontos
+            recebidos = {str(r.get('questao_id')): r['pontos_recebidos'] for r in respostas_abertas_avaliadas}
+            progress.respostas_abertas = [
+                {**item, 'pontos_recebidos': recebidos.get(str(item.get('questao_id')), item.get('pontos_recebidos') or 0)}
+                for item in (progress.respostas_abertas or [])
+            ]
+            pontos_abertas = sum(float(r.get('pontos_recebidos') or 0) for r in progress.respostas_abertas)
+            nota_objetivas = max((progress.nota_avaliacao or 0) - pontos_anteriores, 0)
+            progress.nota_avaliacao = min(round(nota_objetivas + pontos_abertas, 2), NOTA_MAXIMA)
+            if novo_status not in ('aprovado', 'reprovado'):
+                novo_status = 'aprovado' if progress.nota_avaliacao >= avaliacao.nota_minima_aprovacao else 'reprovado'
 
-            # Recalcular nota total
-            if hasattr(curso, 'avaliacao') and curso.avaliacao:
-                avaliacao = curso.avaliacao
-                pesos = {str(q.id): q.peso for q in avaliacao.questoes.all()}
-
-                # Pontos de cada aberta ficam entre 0 e o peso da questão
-                for r in respostas_abertas_avaliadas:
-                    try:
-                        pontos = float(r.get('pontos_recebidos') or 0)
-                    except (TypeError, ValueError):
-                        pontos = 0
-                    teto = pesos.get(str(r.get('questao_id')), 0)
-                    r['pontos_recebidos'] = min(max(pontos, 0), teto)
-
-                pontos_abertas = sum(r['pontos_recebidos'] for r in respostas_abertas_avaliadas)
-
-                # Nota = pontos das objetivas (gravados no envio) + pontos das abertas
-                nota_objetivas = max((progress.nota_avaliacao or 0) - pontos_anteriores, 0)
-                progress.nota_avaliacao = round(nota_objetivas + pontos_abertas, 2)
-
-                # Verificar se foi aprovado
-                aprovado = progress.nota_avaliacao >= avaliacao.nota_minima_aprovacao
-                progress.status_avaliacao = (
-                    CourseProgress.EvaluationStatus.APROVADO if aprovado
-                    else CourseProgress.EvaluationStatus.REPROVADO
-                )
-                
-                if aprovado:
-                    progress.status = CourseProgress.Status.CONCLUIDO
-                    progress.percentual = 100.0
-                    progress.data_conclusao = timezone.now().date()
-                    
-                    # Gerar certificado
-                    _generate_certificate(progress)
-                    
-                    # Notificar aluno sobre aprovação
-                    _notify_student_review_result(progress, aprovado=True)
-                else:
-                    progress.status = CourseProgress.Status.REPROVADO
-                    
-                    # Notificar aluno sobre reprovação
-                    _notify_student_review_result(progress, aprovado=False)
-
-        # Aprovação/reprovação manual direta (override)
-        novo_status = request.data.get('status_avaliacao')
+        # Aprovação/reprovação
         if novo_status in ('aprovado', 'reprovado'):
             progress.status_avaliacao = novo_status
             
@@ -544,9 +537,12 @@ class CourseProgressViewSet(viewsets.ModelViewSet):
         nova_nota = request.data.get('nota_avaliacao')
         if nova_nota is not None:
             try:
-                progress.nota_avaliacao = min(max(float(nova_nota), 0), NOTA_MAXIMA)
+                nova_nota = float(nova_nota)
             except (ValueError, TypeError):
-                pass
+                return Response({'detail': 'Nota inválida.'}, status=400)
+            if not 0 <= nova_nota <= NOTA_MAXIMA:
+                return Response({'detail': f'A nota deve ficar entre 0 e {NOTA_MAXIMA}.'}, status=400)
+            progress.nota_avaliacao = nova_nota
 
         progress.save()
         if respostas_abertas_avaliadas or novo_status in ('aprovado', 'reprovado') or nova_nota is not None:
