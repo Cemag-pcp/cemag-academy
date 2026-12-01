@@ -34,6 +34,22 @@ import { DriveFileViewer } from './drive-file-viewer'
 import { CursoRespostasPanel } from './curso-respostas-panel'
 import { cn } from '@/lib/utils'
 
+/**
+ * Converte links de vídeo para o formato que pode ser exibido dentro da página.
+ * O YouTube bloqueia "watch?v=", "youtu.be/" e "shorts/" em iframe — só "/embed/" funciona.
+ */
+function toVideoEmbedUrl(url: string): string {
+  const u = (url || '').trim()
+  const yt = u.match(/(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/i)
+  if (yt) {
+    const t = u.match(/[?&](?:t|start)=(\d+)/)
+    return `https://www.youtube.com/embed/${yt[1]}${t ? `?start=${t[1]}` : ''}`
+  }
+  const vimeo = u.match(/vimeo\.com\/(?:video\/)?(\d+)/i)
+  if (vimeo) return `https://player.vimeo.com/video/${vimeo[1]}`
+  return u
+}
+
 function toDriveEmbedUrl(conteudo: string): string {
   if (!conteudo) return ''
   // Já é uma URL completa do Drive
@@ -822,7 +838,7 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
                   {selectedLesson.tipo === 'video' && (
                     <div className="aspect-video rounded-xl overflow-hidden bg-black">
                       <iframe
-                        src={selectedLesson.conteudo}
+                        src={toVideoEmbedUrl(selectedLesson.conteudo)}
                         className="w-full h-full"
                         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                         allowFullScreen
@@ -1491,7 +1507,7 @@ function ConteudoAulaFoco({ aula }: { aula: Lesson }) {
   if (aula.tipo === 'video') {
     return (
       <div className="bg-black">
-        <iframe src={aula.conteudo} allowFullScreen
+        <iframe src={toVideoEmbedUrl(aula.conteudo)} allowFullScreen
                 allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" />
       </div>
     )
