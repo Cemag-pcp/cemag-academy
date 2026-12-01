@@ -173,6 +173,8 @@ REST_FRAMEWORK = {
     ),
     'DEFAULT_PAGINATION_CLASS': 'cemag_academy.pagination.StandardPagination',
     'PAGE_SIZE': 20,
+    # Limite para o "esqueci a senha" (evita disparo em massa de e-mails)
+    'DEFAULT_THROTTLE_RATES': {'senha': '10/hour'},
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
 }
 
@@ -196,6 +198,27 @@ CORS_ALLOWED_ORIGINS = config(
     cast=lambda v: [s.strip() for s in v.split(',')],
 )
 CORS_ALLOW_CREDENTIALS = True
+
+# ── E-mail (recuperação de senha) ──────────────────────────────────────────────
+# Com EMAIL_HOST preenchido envia por SMTP; sem ele, o e-mail só aparece no terminal.
+
+EMAIL_HOST          = config('EMAIL_HOST', default='')
+EMAIL_PORT          = config('EMAIL_PORT', default=587, cast=int)
+EMAIL_HOST_USER     = config('EMAIL_HOST_USER', default='')
+EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
+EMAIL_USE_SSL       = config('EMAIL_USE_SSL', default=EMAIL_PORT == 465, cast=bool)
+EMAIL_USE_TLS       = config('EMAIL_USE_TLS', default=not EMAIL_USE_SSL, cast=bool)
+EMAIL_TIMEOUT       = 20
+EMAIL_BACKEND = (
+    'django.core.mail.backends.smtp.EmailBackend' if EMAIL_HOST
+    else 'django.core.mail.backends.console.EmailBackend'
+)
+DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default=f'Cemag Academy <{EMAIL_HOST_USER}>' if EMAIL_HOST_USER else 'webmaster@localhost')
+
+# Endereço do site (frontend), usado no link do e-mail de redefinição de senha.
+# Vazio: usa a origem de quem fez o pedido (o próprio site).
+FRONTEND_URL = config('FRONTEND_URL', default='')
+PASSWORD_RESET_TIMEOUT = 2 * 60 * 60   # link vale 2 horas
 
 # ── drf-spectacular (OpenAPI) ──────────────────────────────────────────────────
 

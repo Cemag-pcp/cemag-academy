@@ -201,7 +201,7 @@ export function ConfiguracoesView() {
                   )}
                 </div>
                 <div className="col-span-2 md:col-span-1">
-                  <Label>E-mail do supervisor</Label>
+                  <Label>E-mail</Label>
                   <Input className="mt-1 bg-muted/40" value={user.email} disabled />
                 </div>
                 <div className="col-span-2 md:col-span-1">

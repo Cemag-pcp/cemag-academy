@@ -77,6 +77,19 @@ services:
       - key: AWS_STORAGE_BUCKET_NAME
         sync: false
 
+      # E-mail do "Esqueci a senha" (Gmail: usar senha de app)
+      - key: EMAIL_HOST
+        value: smtp.gmail.com
+      - key: EMAIL_PORT
+        value: "587"
+      - key: EMAIL_HOST_USER
+        sync: false
+      - key: EMAIL_HOST_PASSWORD
+        sync: false
+      # Site usado no link do e-mail (vazio = o endereço de onde veio o pedido)
+      - key: FRONTEND_URL
+        sync: false
+
       # Documentação ISO: a tela não dispara sincronização; quem sincroniza é a
       # rotina agendada na máquina local (manage.py sincronizar_iso).
       - key: ISO_SYNC_AUTOMATICA

@@ -32,23 +32,14 @@ export interface UsuarioFormData {
   departamento: string
   role: Role
   password?: string
-  /** id do líder ('' = sem líder) */
-  lider?: string
-}
-
-export interface LiderOpcao {
-  id: string
-  nome: string
-  matricula: string
-  departamento: string
-  role: Role
 }
 
 export interface ApiDepartment {
   id: string
   nome: string
-  /** Gestor do setor: vira o líder sugerido ao escolher o setor no cadastro */
+  /** Gestor do setor: é sempre o líder de quem está nele (não se escolhe à mão) */
   gestorId: string | null
+  gestorNome: string
 }
 
 export interface ResumoUsuarios {
@@ -64,11 +55,6 @@ export interface ResumoUsuarios {
 export function useUsuarios() {
   const [departments, setDepartments] = useState<ApiDepartment[]>([])
   const [resumo, setResumo] = useState<ResumoUsuarios>({ total: 0, ativos: 0, inativos: 0 })
-  const [lideres, setLideres] = useState<LiderOpcao[]>([])
-
-  const loadLideres = useCallback(async () => {
-    try { setLideres(await api.get<LiderOpcao[]>('/auth/users/lideres/')) } catch { setLideres([]) }
-  }, [])
 
   const loadResumo = useCallback(async () => {
     try {
@@ -80,14 +66,13 @@ export function useUsuarios() {
 
   useEffect(() => {
     loadResumo()
-    loadLideres()
     api.get<any>('/auth/departments/?page_size=500&ordering=nome')
       .then(res => {
         const deps: any[] = res?.results ?? res ?? []
-        setDepartments(deps.map(d => ({ id: String(d.id), nome: d.nome, gestorId: d.gestor ? String(d.gestor) : null })))
+        setDepartments(deps.map(d => ({ id: String(d.id), nome: d.nome, gestorId: d.gestor ? String(d.gestor) : null, gestorNome: d.gestor_nome ?? '' })))
       })
       .catch(() => setDepartments([]))
-  }, [loadResumo, loadLideres])
+  }, [loadResumo])
 
   async function createUsuario(form: UsuarioFormData) {
     const raw = await api.post<any>('/auth/users/', {
@@ -99,22 +84,19 @@ export function useUsuarios() {
       role: form.role,
       status: 'ativo',
       password: form.password ?? 'cemag2025',
-      lider: form.lider || null,
     })
     loadResumo()
-    if (form.role !== 'colaborador') loadLideres()
     return mapUser(raw)
   }
 
   async function updateUsuario(id: string, form: Partial<UsuarioFormData>) {
     const raw = await api.patch<any>(`/auth/users/${id}/`, {
       nome: form.nome,
+      ...(form.email !== undefined ? { email: form.email.trim() } : {}),
       cargo: form.cargo,
       departamento: form.departamento,
       role: form.role,
-      ...(form.lider !== undefined ? { lider: form.lider || null } : {}),
     })
-    loadLideres()
     return mapUser(raw)
   }
 
@@ -124,5 +106,9 @@ export function useUsuarios() {
     return mapUser(raw)
   }
 
-  return { departments, resumo, lideres, createUsuario, updateUsuario, toggleStatus }
+  async function definirSenha(id: string, novaSenha: string) {
+    await api.post(`/auth/users/${id}/definir-senha/`, { nova_senha: novaSenha })
+  }
+
+  return { departments, resumo, createUsuario, updateUsuario, toggleStatus, definirSenha }
 }

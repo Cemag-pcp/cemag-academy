@@ -57,7 +57,8 @@ class User(AbstractBaseUser, PermissionsMixin):
     status          = models.CharField(max_length=10, choices=Status.choices, default=Status.ATIVO)
     avatar          = models.ImageField(upload_to='avatars/', null=True, blank=True)
     data_admissao   = models.DateField(null=True, blank=True)
-    # Líder direto (gestor/RH) — definido pelo RH no cadastro; o gestor acompanha o time em "Meu Time"
+    # Líder direto: sempre o gestor do setor (preenchido no save; não é editado à mão).
+    # O gestor acompanha o time em "Meu Time".
     lider           = models.ForeignKey(
         'self', on_delete=models.SET_NULL, null=True, blank=True, related_name='liderados',
     )
@@ -91,7 +92,19 @@ class User(AbstractBaseUser, PermissionsMixin):
         if not self.permissions_obj_id:
             perm = Permission.objects.create()
             self.permissions_obj = perm
+        # Líder amarrado ao setor: é sempre o gestor do setor onde a pessoa está
+        self.lider_id = self.lider_do_setor()
+        update_fields = kwargs.get('update_fields')
+        if update_fields is not None and 'departamento' in update_fields:
+            kwargs['update_fields'] = set(update_fields) | {'lider'}
         super().save(*args, **kwargs)
+
+    def lider_do_setor(self):
+        if not self.departamento:
+            return None
+        gestor_id = (Department.objects.filter(nome=self.departamento)
+                     .values_list('gestor_id', flat=True).first())
+        return gestor_id if gestor_id and gestor_id != self.pk else None
 
 
 class Cargo(models.Model):
@@ -134,3 +147,17 @@ class Department(models.Model):
 
     def __str__(self):
         return self.nome
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        # O líder de quem está no setor é sempre o gestor do setor
+        self.alinhar_lideres()
+
+    def alinhar_lideres(self):
+        """Aplica o gestor do setor como líder de todos que estão nele (o próprio gestor fica sem líder)."""
+        pessoas = User.objects.filter(departamento=self.nome)
+        if self.gestor_id:
+            pessoas.exclude(pk=self.gestor_id).exclude(lider_id=self.gestor_id).update(lider_id=self.gestor_id)
+            pessoas.filter(pk=self.gestor_id).exclude(lider=None).update(lider=None)
+        else:
+            pessoas.exclude(lider=None).update(lider=None)

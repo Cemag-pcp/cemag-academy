@@ -143,6 +143,8 @@ export interface Course {
   criadoPor: string
   criadoPorNome: string
   criadoEm: string
+  /** Última alteração da trilha */
+  atualizadoEm?: string
   categoria: string
   tags: string[]
   instrutor?: string

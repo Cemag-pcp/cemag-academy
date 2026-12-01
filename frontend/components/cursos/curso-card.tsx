@@ -1,6 +1,6 @@
 'use client'
 
-import { BookOpen, Clock, Users, UserPen, ChevronRight, Lock, MoreVertical, Edit, Ban, ClipboardList } from 'lucide-react'
+import { BookOpen, Clock, Users, UserPen, ChevronRight, CalendarDays, History, Lock, MoreVertical, Edit, Ban, ClipboardList } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -115,11 +115,27 @@ export function CursoCard({
           </div>
         </div>
 
-        {curso.criadoPorNome && (
-          <p className="flex items-center gap-1 text-xs text-muted-foreground mb-3 min-w-0" title={`Criada por ${curso.criadoPorNome}`}>
-            <UserPen className="w-3 h-3 flex-shrink-0" />
-            <span className="truncate">Criada por <span className="text-foreground">{curso.criadoPorNome}</span></span>
-          </p>
+        {(curso.criadoEm || curso.atualizadoEm || curso.criadoPorNome) && (
+          <div className="space-y-1 text-xs text-muted-foreground mb-3 min-w-0">
+            {curso.criadoEm && (
+              <p className="flex items-center gap-1">
+                <CalendarDays className="w-3 h-3 flex-shrink-0" />
+                Criada em <span className="text-foreground">{new Date(curso.criadoEm).toLocaleDateString('pt-BR')}</span>
+              </p>
+            )}
+            {curso.atualizadoEm && (
+              <p className="flex items-center gap-1">
+                <History className="w-3 h-3 flex-shrink-0" />
+                Atualizada em <span className="text-foreground">{new Date(curso.atualizadoEm).toLocaleDateString('pt-BR')}</span>
+              </p>
+            )}
+            {curso.criadoPorNome && (
+              <p className="flex items-center gap-1 min-w-0" title={`Criada por ${curso.criadoPorNome}`}>
+                <UserPen className="w-3 h-3 flex-shrink-0" />
+                <span className="truncate">Criada por <span className="text-foreground">{curso.criadoPorNome}</span></span>
+              </p>
+            )}
+          </div>
         )}
 
         {/* Progresso (se aplicável): só o percentual */}

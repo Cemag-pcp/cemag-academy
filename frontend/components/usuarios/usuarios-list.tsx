@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react'
 import {
   Users, UserPlus, Search, Filter, Edit2, Power,
-  Mail, Building2, Shield, ChevronDown, MoreHorizontal
+  Mail, Building2, Shield, ChevronDown, MoreHorizontal, KeyRound, Eye, EyeOff
 } from 'lucide-react'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -48,11 +48,15 @@ const ROLE_COLORS: Record<Role, string> = {
 
 type FilterRole = Role | 'todos'
 
-const EMPTY_NEW: UsuarioFormData = { matricula: '', nome: '', email: '', cargo: '', departamento: '', role: 'colaborador', password: 'cemag2025', lider: '' }
-const SEM_LIDER = '__sem_lider__'
+const EMPTY_NEW: UsuarioFormData = { matricula: '', nome: '', email: '', cargo: '', departamento: '', role: 'colaborador', password: 'cemag2025' }
 
 export function UsuariosList() {
-  const { departments, resumo, lideres, createUsuario, updateUsuario, toggleStatus } = useUsuarios()
+  const { departments, resumo, createUsuario, updateUsuario, toggleStatus, definirSenha } = useUsuarios()
+  // Redefinir senha pelo RH (para quem esqueceu e não tem e-mail cadastrado)
+  const [senhaUser, setSenhaUser] = useState<User | null>(null)
+  const [novaSenha, setNovaSenha] = useState('')
+  const [mostrarSenha, setMostrarSenha] = useState(false)
+  const [salvandoSenha, setSalvandoSenha] = useState(false)
   const { cargos: cargoOpts, fetchCargos: loadCargos } = useCargos()
 
   useEffect(() => { loadCargos() }, [loadCargos])
@@ -71,25 +75,9 @@ export function UsuariosList() {
 
   const setorOptions = departments.map(d => ({ value: d.nome, label: d.nome }))
 
-  // Ao escolher o setor, o líder passa a ser o gestor desse setor (o RH ainda pode trocar).
-  // Sem gestor no setor, ou se o gestor é a própria pessoa, mantém o líder que já estava.
-  function liderDoSetor(setor: string, liderAtual: string | undefined, proprioId?: string) {
-    const gestorId = departments.find(d => d.nome === setor)?.gestorId
-    if (!gestorId || gestorId === proprioId || !lideres.some(l => l.id === gestorId)) return liderAtual ?? ''
-    return gestorId
-  }
-
-  // Líder: gestores e RH ativos (a própria pessoa não entra na lista ao editar)
-  function liderOptions(excluirId?: string, permitirVazio = false) {
-    const opts = lideres
-      .filter(l => l.id !== excluirId)
-      .map(l => ({ value: l.id, label: `${l.nome}${l.departamento ? ` · ${l.departamento}` : ''}` }))
-    return permitirVazio ? [{ value: SEM_LIDER, label: 'Sem líder' }, ...opts] : opts
-  }
-
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState<FilterRole>('todos')
-  const [statusFilter, setStatusFilter] = useState<'todos' | 'ativo' | 'inativo'>('todos')
+  const [statusFilter, setStatusFilter] = useState<'todos' | 'ativo' | 'inativo'>('ativo')
 
   const [addOpen, setAddOpen] = useState(false)
   const [newUser, setNewUser] = useState<UsuarioFormData>(EMPTY_NEW)
@@ -102,7 +90,7 @@ export function UsuariosList() {
   // Lista paginada no servidor: busca e filtros também são aplicados lá
   const busca = useDebouncedValue(search.trim())
   const {
-    items: filtered, count, page, setPage, pageSize, loading, reload,
+    items: filtered, count, page, setPage, pageSize, loading, reload, updateItem,
   } = usePaginatedList<User>('/auth/users/', {
     search: busca,
     role: roleFilter === 'todos' ? undefined : roleFilter,
@@ -113,7 +101,7 @@ export function UsuariosList() {
   async function handleStatusToggle(user: User) {
     try {
       const updated = await toggleStatus(user.id)
-      reload()
+      updateItem(u => u.id === updated.id, updated)
       toast.success(`Usuário ${user.nome} ${updated.status === 'ativo' ? 'reativado' : 'desativado'} com sucesso.`)
     } catch {
       toast.error('Erro ao alterar status do usuário.')
@@ -122,7 +110,6 @@ export function UsuariosList() {
 
   async function handleSaveUser() {
     if (!newUser.matricula || !newUser.nome) { toast.error('Preencha matrícula e nome.'); return }
-    if (newUser.role === 'colaborador' && !newUser.lider) { toast.error('Escolha o líder do colaborador.'); return }
     setSaving(true)
     try {
       await createUsuario(newUser)
@@ -141,8 +128,8 @@ export function UsuariosList() {
     if (!editUser) return
     setEditSaving(true)
     try {
-      await updateUsuario(editUser.id, editForm)
-      reload()
+      const updated = await updateUsuario(editUser.id, editForm)
+      updateItem(u => u.id === updated.id, updated)
       toast.success('Dados do usuário atualizados com sucesso.')
       setEditUser(null)
     } catch (e: any) {
@@ -152,9 +139,30 @@ export function UsuariosList() {
     }
   }
 
+  function abrirRedefinirSenha(u: User) {
+    setSenhaUser(u)
+    setNovaSenha('')
+    setMostrarSenha(false)
+  }
+
+  async function handleDefinirSenha() {
+    if (!senhaUser) return
+    if (novaSenha.length < 4) { toast.error('A senha deve ter pelo menos 4 caracteres.'); return }
+    setSalvandoSenha(true)
+    try {
+      await definirSenha(senhaUser.id, novaSenha)
+      toast.success(`Senha de ${senhaUser.nome} alterada. Informe a nova senha ao colaborador.`)
+      setSenhaUser(null)
+    } catch (e: any) {
+      toast.error(e?.message ?? 'Erro ao alterar a senha.')
+    } finally {
+      setSalvandoSenha(false)
+    }
+  }
+
   function openEdit(u: User) {
     setEditUser(u)
-    setEditForm({ nome: u.nome, cargo: u.cargo, departamento: u.departamento, role: u.role, lider: u.liderId ?? '' })
+    setEditForm({ nome: u.nome, email: u.email ?? '', cargo: u.cargo, departamento: u.departamento, role: u.role })
   }
 
   return (
@@ -334,6 +342,9 @@ export function UsuariosList() {
                           <DropdownMenuItem onClick={() => openEdit(u)} className="gap-2">
                             <Edit2 className="w-3.5 h-3.5" /> Editar
                           </DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => abrirRedefinirSenha(u)} className="gap-2">
+                            <KeyRound className="w-3.5 h-3.5" /> Redefinir senha
+                          </DropdownMenuItem>
                           <DropdownMenuSeparator />
                           <DropdownMenuItem
                             onClick={() => handleStatusToggle(u)}
@@ -359,7 +370,7 @@ export function UsuariosList() {
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Novo Usuário</DialogTitle>
-            <DialogDescription>Preencha os dados para criar a conta. Um e-mail de boas-vindas será enviado automaticamente.</DialogDescription>
+            <DialogDescription>Preencha os dados para criar a conta.</DialogDescription>
           </DialogHeader>
           <div className="space-y-4 py-2">
             <div className="grid grid-cols-2 gap-4">
@@ -368,8 +379,8 @@ export function UsuariosList() {
                 <Input className="mt-1" value={newUser.matricula} onChange={e => setNewUser(f => ({ ...f, matricula: e.target.value }))} placeholder="Ex: 00123" />
               </div>
               <div>
-                <Label>E-mail do supervisor</Label>
-                <Input className="mt-1" type="email" value={newUser.email} onChange={e => setNewUser(f => ({ ...f, email: e.target.value }))} placeholder="supervisor@cemag.com.br" />
+                <Label>E-mail <span className="text-xs text-muted-foreground">(usado no "Esqueceu a senha?")</span></Label>
+                <Input className="mt-1" type="email" value={newUser.email} onChange={e => setNewUser(f => ({ ...f, email: e.target.value }))} placeholder="nome@cemag.com.br" />
               </div>
               <div className="col-span-2">
                 <Label>Nome completo <span className="text-destructive">*</span></Label>
@@ -384,7 +395,7 @@ export function UsuariosList() {
                 <SearchableSelect
                   className="mt-1"
                   value={newUser.departamento}
-                  onValueChange={v => setNewUser(f => ({ ...f, departamento: v, cargo: cargoPertenceAoSetor(f.cargo, v) ? f.cargo : '', lider: liderDoSetor(v, f.lider) }))}
+                  onValueChange={v => setNewUser(f => ({ ...f, departamento: v, cargo: cargoPertenceAoSetor(f.cargo, v) ? f.cargo : '' }))}
                   options={setorOptions}
                   placeholder="Selecione"
                   searchPlaceholder="Buscar setor..."
@@ -405,17 +416,8 @@ export function UsuariosList() {
                 />
               </div>
               <div className="col-span-2">
-                <Label>Líder {newUser.role === 'colaborador' && <span className="text-destructive">*</span>}</Label>
-                <SearchableSelect
-                  className="mt-1"
-                  value={newUser.lider ?? ''}
-                  onValueChange={v => setNewUser(f => ({ ...f, lider: v === SEM_LIDER ? '' : v }))}
-                  options={liderOptions(undefined, newUser.role !== 'colaborador')}
-                  placeholder="Selecione o líder"
-                  searchPlaceholder="Buscar por nome ou setor..."
-                  emptyText="Nenhum gestor encontrado."
-                />
-                <p className="text-[11px] text-muted-foreground mt-1">Quem acompanha esta pessoa em “Meu Time” e dá o parecer da chefia.</p>
+                <Label>Líder</Label>
+                <LiderDoSetor setor={newUser.departamento} departments={departments} />
               </div>
               <div>
                 <Label>Perfil de acesso</Label>
@@ -442,7 +444,7 @@ export function UsuariosList() {
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle>Editar Usuário</DialogTitle>
-            <DialogDescription>{editUser?.nome}{editUser?.email ? ` — Supervisor: ${editUser.email}` : ''}</DialogDescription>
+            <DialogDescription>{editUser?.nome}{editUser?.matricula ? ` — matrícula ${editUser.matricula}` : ''}</DialogDescription>
           </DialogHeader>
           {editUser && (
             <div className="space-y-4 py-2">
@@ -452,11 +454,15 @@ export function UsuariosList() {
                   <Input className="mt-1" value={editForm.nome ?? ''} onChange={e => setEditForm(f => ({ ...f, nome: e.target.value }))} />
                 </div>
                 <div className="col-span-2">
+                  <Label>E-mail <span className="text-xs text-muted-foreground">(usado no "Esqueceu a senha?")</span></Label>
+                  <Input className="mt-1" type="email" value={editForm.email ?? ''} onChange={e => setEditForm(f => ({ ...f, email: e.target.value }))} placeholder="nome@cemag.com.br" />
+                </div>
+                <div className="col-span-2">
                   <Label>Setor</Label>
                   <SearchableSelect
                     className="mt-1"
                     value={editForm.departamento ?? ''}
-                    onValueChange={v => setEditForm(f => ({ ...f, departamento: v, cargo: cargoPertenceAoSetor(f.cargo ?? '', v) ? f.cargo : '', lider: liderDoSetor(v, f.lider, editUser?.id) }))}
+                    onValueChange={v => setEditForm(f => ({ ...f, departamento: v, cargo: cargoPertenceAoSetor(f.cargo ?? '', v) ? f.cargo : '' }))}
                     options={setorOptions}
                     placeholder="Selecione"
                     searchPlaceholder="Buscar setor..."
@@ -478,15 +484,7 @@ export function UsuariosList() {
                 </div>
                 <div className="col-span-2">
                   <Label>Líder</Label>
-                  <SearchableSelect
-                    className="mt-1"
-                    value={editForm.lider || SEM_LIDER}
-                    onValueChange={v => setEditForm(f => ({ ...f, lider: v === SEM_LIDER ? '' : v }))}
-                    options={liderOptions(editUser.id, true)}
-                    placeholder="Selecione o líder"
-                    searchPlaceholder="Buscar por nome ou setor..."
-                    emptyText="Nenhum gestor encontrado."
-                  />
+                  <LiderDoSetor setor={editForm.departamento ?? ''} proprioId={editUser.id} departments={departments} />
                 </div>
                 <div>
                   <Label>Perfil de acesso</Label>
@@ -508,6 +506,82 @@ export function UsuariosList() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* Redefinir senha (RH) */}
+      <Dialog open={!!senhaUser} onOpenChange={open => !open && setSenhaUser(null)}>
+        <DialogContent className="max-w-md">
+          <DialogHeader>
+            <DialogTitle>Redefinir senha</DialogTitle>
+            <DialogDescription>
+              {senhaUser?.nome}{senhaUser?.matricula ? ` — matrícula ${senhaUser.matricula}` : ''}.
+              A senha atual deixa de funcionar; informe a nova ao colaborador.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label htmlFor="nova-senha-rh">Nova senha</Label>
+            <div className="relative">
+              <Input
+                id="nova-senha-rh"
+                type={mostrarSenha ? 'text' : 'password'}
+                value={novaSenha}
+                onChange={e => setNovaSenha(e.target.value)}
+                placeholder="Mínimo de 4 caracteres"
+                autoComplete="new-password"
+                className="pr-10"
+                onKeyDown={e => { if (e.key === 'Enter') handleDefinirSenha() }}
+              />
+              <button
+                type="button"
+                onClick={() => setMostrarSenha(m => !m)}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                aria-label={mostrarSenha ? 'Esconder senha' : 'Mostrar senha'}
+              >
+                {mostrarSenha ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+              </button>
+            </div>
+            {senhaUser?.matricula && (
+              <button
+                type="button"
+                className="text-xs text-primary hover:underline"
+                onClick={() => { setNovaSenha(senhaUser.matricula); setMostrarSenha(true) }}
+              >
+                Usar a matrícula como senha
+              </button>
+            )}
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setSenhaUser(null)} disabled={salvandoSenha}>Cancelar</Button>
+            <Button onClick={handleDefinirSenha} disabled={salvandoSenha || novaSenha.length < 4}>
+              {salvandoSenha ? 'Salvando...' : 'Salvar nova senha'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
+  )
+}
+
+/** Líder = gestor do setor escolhido. Só leitura: para mudar, troque o gestor em Cadastros › Setores. */
+function LiderDoSetor({ setor, proprioId, departments }: {
+  setor: string
+  proprioId?: string
+  departments: { nome: string; gestorId: string | null; gestorNome: string }[]
+}) {
+  const depto = departments.find(d => d.nome === setor)
+  let texto: string
+  let aviso = ''
+  if (!setor) texto = 'Escolha o setor primeiro'
+  else if (!depto?.gestorId) { texto = 'Sem líder'; aviso = `O setor ${setor} está sem gestor. Defina em Cadastros › Setores.` }
+  else if (depto.gestorId === proprioId) { texto = 'Sem líder'; aviso = 'Esta pessoa é o gestor do setor.' }
+  else texto = depto.gestorNome
+  return (
+    <>
+      <div className="mt-1 flex h-9 items-center rounded-md border bg-muted/40 px-3 text-sm text-muted-foreground">
+        <span className={cn('truncate', depto?.gestorId && depto.gestorId !== proprioId && 'text-foreground')}>{texto}</span>
+      </div>
+      <p className={cn('text-[11px] mt-1', aviso ? 'text-warning-foreground' : 'text-muted-foreground')}>
+        {aviso || 'Definido pelo gestor do setor. Para mudar, troque o gestor em Cadastros › Setores.'}
+      </p>
+    </>
   )
 }

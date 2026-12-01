@@ -7,6 +7,8 @@ export interface Departamento {
   gestor: string | null       // user UUID
   gestor_nome: string | null
   colaboradores: string[]     // user UUIDs
+  /** Usuários ativos com este setor no cadastro */
+  total_membros: number
   cargos: { id: string; nome: string }[]
 }
 

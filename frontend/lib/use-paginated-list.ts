@@ -86,6 +86,11 @@ export function usePaginatedList<T, R = any>(
 
   useEffect(() => { load() }, [load])
 
+  /** Troca um item da página atual sem recarregar a lista (ex.: depois de editar uma linha). */
+  const updateItem = useCallback((match: (item: T) => boolean, novo: T) => {
+    setItems(prev => prev.map(item => (match(item) ? novo : item)))
+  }, [])
+
   return {
     items,
     count,
@@ -96,5 +101,6 @@ export function usePaginatedList<T, R = any>(
     loading,
     error,
     reload: load,
+    updateItem,
   }
 }

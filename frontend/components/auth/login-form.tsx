@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
+import Link from 'next/link'
 import { Eye, EyeOff, GraduationCap, ArrowRight, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -115,9 +116,12 @@ export function LoginForm() {
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <Label htmlFor="password">Senha</Label>
-                <button type="button" className="text-xs text-primary hover:underline">
+                <Link
+                  href={matricula ? `/esqueci-senha/?matricula=${encodeURIComponent(matricula)}` : '/esqueci-senha/'}
+                  className="text-xs text-primary hover:underline"
+                >
                   Esqueceu a senha?
-                </button>
+                </Link>
               </div>
               <div className="relative">
                 <Input

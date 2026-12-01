@@ -92,6 +92,7 @@ export function mapCourse(raw: any): Course {
     criadoPorNome: raw.criado_por_nome ?? '',
     temAvaliacao: raw.tem_avaliacao ?? false,
     criadoEm: raw.criado_em ?? '',
+    atualizadoEm: raw.atualizado_em ?? '',
     categoria: raw.categoria,
     tags: raw.tags ?? [],
     instrutor: raw.instrutor ?? undefined,

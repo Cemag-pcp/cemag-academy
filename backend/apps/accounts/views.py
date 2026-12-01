@@ -7,6 +7,8 @@ from django_filters.rest_framework import DjangoFilterBackend
 from rest_framework.filters import SearchFilter, OrderingFilter
 from rest_framework.pagination import PageNumberPagination
 
+from django.db.models import Count, OuterRef, Subquery
+from django.db.models.functions import Coalesce
 from .models import User, Department, Cargo
 from .serializers import (
     UserSerializer, UserCreateSerializer, UserUpdateSerializer,
@@ -117,6 +119,19 @@ class UserViewSet(viewsets.ModelViewSet):
         perm.save()
         return Response({'detail': 'Permissões atualizadas.'})
 
+    @action(detail=True, methods=['post'], url_path='definir-senha')
+    def definir_senha(self, request, pk=None):
+        """RH troca a senha de alguém (ex.: quem esqueceu e não tem e-mail cadastrado)."""
+        from .serializers import SENHA_MINIMA
+        user = self.get_object()
+        nova = str(request.data.get('nova_senha') or '')
+        if len(nova) < SENHA_MINIMA:
+            return Response({'detail': f'A senha deve ter pelo menos {SENHA_MINIMA} caracteres.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        user.set_password(nova)
+        user.save(update_fields=['password'])
+        return Response({'detail': f'Senha de {user.nome} alterada.'})
+
     @action(detail=True, methods=['patch'], url_path='toggle-status')
     def toggle_status(self, request, pk=None):
         user = self.get_object()
@@ -127,7 +142,12 @@ class UserViewSet(viewsets.ModelViewSet):
 
 
 class DepartmentViewSet(viewsets.ModelViewSet):
-    queryset = Department.objects.prefetch_related('colaboradores', 'cargos').select_related('gestor').all()
+    queryset = Department.objects.prefetch_related('colaboradores', 'cargos').select_related('gestor').annotate(
+        total_membros=Coalesce(Subquery(
+            User.objects.filter(departamento=OuterRef('nome'), status=User.Status.ATIVO)
+            .values('departamento').annotate(n=Count('pk')).values('n')[:1]
+        ), 0),
+    )
     serializer_class = DepartmentSerializer
     filter_backends = [SearchFilter, OrderingFilter]
     search_fields = ['nome', 'gestor__nome']

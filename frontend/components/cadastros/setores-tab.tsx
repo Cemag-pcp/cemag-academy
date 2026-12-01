@@ -191,7 +191,7 @@ export function SetoresTab() {
                     {dep.gestor_nome ?? <span className="italic opacity-50">Sem gestor</span>}
                   </TableCell>
                   <TableCell className="hidden md:table-cell text-center text-sm text-muted-foreground">
-                    {dep.colaboradores.length}
+                    {dep.total_membros ?? 0}
                   </TableCell>
                   <TableCell className="text-right">
                     <div className="flex justify-end gap-1">

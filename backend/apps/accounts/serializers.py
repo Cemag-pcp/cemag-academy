@@ -23,23 +23,11 @@ class UserSerializer(serializers.ModelSerializer):
             'role', 'status', 'avatar', 'data_admissao', 'lider', 'lider_nome',
             'permissions', 'date_joined',
         ]
-        read_only_fields = ['id', 'date_joined']
+        # Líder é sempre o gestor do setor (calculado no User.save), nunca editado à mão
+        read_only_fields = ['id', 'date_joined', 'lider']
 
 
-class _LiderMixin:
-    """O líder precisa ser gestor ou RH, ativo, e não pode ser a própria pessoa."""
-
-    def validate_lider(self, value):
-        if value is None:
-            return value
-        if value.role not in (User.Role.GESTOR, User.Role.RH) or value.status != User.Status.ATIVO:
-            raise serializers.ValidationError('O líder precisa ser um gestor ou RH ativo.')
-        if self.instance is not None and value.pk == self.instance.pk:
-            raise serializers.ValidationError('A pessoa não pode ser líder dela mesma.')
-        return value
-
-
-class UserCreateSerializer(_LiderMixin, serializers.ModelSerializer):
+class UserCreateSerializer(serializers.ModelSerializer):
     password = serializers.CharField(write_only=True, min_length=SENHA_MINIMA,
         error_messages={'min_length': f'A senha deve ter pelo menos {SENHA_MINIMA} caracteres.'})
 
@@ -47,14 +35,8 @@ class UserCreateSerializer(_LiderMixin, serializers.ModelSerializer):
         model = User
         fields = [
             'matricula', 'nome', 'email', 'password', 'cargo',
-            'departamento', 'role', 'status', 'data_admissao', 'lider',
+            'departamento', 'role', 'status', 'data_admissao',
         ]
-
-    def validate(self, attrs):
-        # Colaborador sempre entra com o líder definido (é quem acompanha o time dele)
-        if attrs.get('role', User.Role.COLABORADOR) == User.Role.COLABORADOR and not attrs.get('lider'):
-            raise serializers.ValidationError({'lider': 'Escolha o líder do colaborador.'})
-        return attrs
 
     def create(self, validated_data):
         password = validated_data.pop('password')
@@ -64,10 +46,10 @@ class UserCreateSerializer(_LiderMixin, serializers.ModelSerializer):
         return user
 
 
-class UserUpdateSerializer(_LiderMixin, serializers.ModelSerializer):
+class UserUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
-        fields = ['nome', 'cargo', 'departamento', 'role', 'status', 'data_admissao', 'avatar', 'lider']
+        fields = ['nome', 'email', 'cargo', 'departamento', 'role', 'status', 'data_admissao', 'avatar']
 
 
 AVATAR_MAX_BYTES = 2 * 1024 * 1024
@@ -122,10 +104,18 @@ class CargoMiniSerializer(serializers.ModelSerializer):
 class DepartmentSerializer(serializers.ModelSerializer):
     gestor_nome = serializers.CharField(source='gestor.nome', read_only=True)
     cargos      = CargoMiniSerializer(many=True, read_only=True)
+    # Membros = usuários ativos com este setor no cadastro (o vínculo real é User.departamento)
+    total_membros = serializers.SerializerMethodField()
 
     class Meta:
         model = Department
-        fields = ['id', 'nome', 'gestor', 'gestor_nome', 'colaboradores', 'cargos']
+        fields = ['id', 'nome', 'gestor', 'gestor_nome', 'colaboradores', 'cargos', 'total_membros']
+
+    def get_total_membros(self, obj):
+        total = getattr(obj, 'total_membros', None)
+        if total is None:
+            total = User.objects.filter(departamento=obj.nome, status=User.Status.ATIVO).count()
+        return total
 
 
 class CargoSerializer(serializers.ModelSerializer):

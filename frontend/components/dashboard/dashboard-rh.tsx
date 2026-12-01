@@ -9,7 +9,7 @@ import { Progress } from '@/components/ui/progress'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
-  BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip,
+  XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, PieChart, Pie, Cell, LineChart, Line
 } from 'recharts'
 import { useDashboardRH } from '@/lib/use-dashboard'
@@ -111,26 +111,23 @@ export function DashboardRH() {
         </Card>
       </div>
 
-      {/* Gráficos */}
+      {/* Progressão mensal + distribuição por categoria */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Conclusão por departamento */}
         <Card className="lg:col-span-2">
           <CardHeader className="pb-2">
-            <CardTitle className="text-base">Conclusão por Departamento</CardTitle>
-            <CardDescription>Taxa de conclusão de trilhas por área</CardDescription>
+            <CardTitle className="text-base">Progressão Mensal</CardTitle>
+            <CardDescription>Trilhas iniciadas vs. concluídas</CardDescription>
           </CardHeader>
           <CardContent>
-            <ResponsiveContainer width="100%" height={220}>
-              <BarChart data={data.conclusaoPorDepartamento} margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
+            <ResponsiveContainer width="100%" height={200}>
+              <LineChart data={data.progressoMensal} margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
                 <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-                <XAxis dataKey="departamento" tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} axisLine={false} tickLine={false} unit="%" domain={[0, 100]} />
-                <Tooltip
-                  contentStyle={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: '8px', fontSize: '12px' }}
-                  formatter={(v: number) => [`${v}%`, 'Taxa de Conclusão']}
-                />
-                <Bar dataKey="taxa" fill="var(--color-primary)" radius={[4, 4, 0, 0]} />
-              </BarChart>
+                <XAxis dataKey="mes" tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} axisLine={false} tickLine={false} />
+                <YAxis tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} axisLine={false} tickLine={false} />
+                <Tooltip contentStyle={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: '8px', fontSize: '12px' }} />
+                <Line type="monotone" dataKey="iniciados" stroke="#9CA3AF" strokeWidth={2} dot={false} name="Iniciados" />
+                <Line type="monotone" dataKey="concluidos" stroke="var(--color-primary)" strokeWidth={2} dot={false} name="Concluídos" />
+              </LineChart>
             </ResponsiveContainer>
           </CardContent>
         </Card>
@@ -170,27 +167,8 @@ export function DashboardRH() {
         </Card>
       </div>
 
-      {/* Progressão mensal + Top cursos */}
+      {/* Top trilhas + prazos críticos */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <Card className="lg:col-span-2">
-          <CardHeader className="pb-2">
-            <CardTitle className="text-base">Progressão Mensal</CardTitle>
-            <CardDescription>Trilhas iniciadas vs. concluídas</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ResponsiveContainer width="100%" height={200}>
-              <LineChart data={data.progressoMensal} margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="var(--border)" />
-                <XAxis dataKey="mes" tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }} axisLine={false} tickLine={false} />
-                <Tooltip contentStyle={{ background: 'var(--card)', border: '1px solid var(--border)', borderRadius: '8px', fontSize: '12px' }} />
-                <Line type="monotone" dataKey="iniciados" stroke="#9CA3AF" strokeWidth={2} dot={false} name="Iniciados" />
-                <Line type="monotone" dataKey="concluidos" stroke="var(--color-primary)" strokeWidth={2} dot={false} name="Concluídos" />
-              </LineChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-
         {/* Top Cursos */}
         <Card>
           <CardHeader className="pb-2">
@@ -210,47 +188,46 @@ export function DashboardRH() {
             ))}
           </CardContent>
         </Card>
+        {/* Colaboradores com prazo crítico */}
+        <Card className="lg:col-span-2">
+          <CardHeader className="pb-2">
+            <CardTitle className="text-base">Colaboradores com Prazo Crítico</CardTitle>
+            <CardDescription>Treinamentos obrigatórios vencendo em 30 dias</CardDescription>
+          </CardHeader>
+          <CardContent>
+            {data.colaboradoresCriticos.length === 0 ? (
+              <p className="text-sm text-muted-foreground text-center py-6">Nenhum prazo crítico nos próximos 30 dias.</p>
+            ) : (
+              <div className="space-y-3">
+                {data.colaboradoresCriticos.map((item, i) => (
+                  <div key={i} className="flex items-center gap-4 p-3 rounded-lg bg-muted/40 hover:bg-muted/60 transition-colors">
+                    <div className="flex items-center justify-center w-8 h-8 rounded-full bg-warning/20 text-warning-foreground flex-shrink-0 font-semibold text-sm">
+                      {item.nome.split(' ').map((n: string) => n[0]).join('').slice(0, 2)}
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <p className="text-sm font-medium truncate">{item.nome}</p>
+                      <p className="text-xs text-muted-foreground truncate">{item.curso}</p>
+                    </div>
+                    <div className="hidden md:block text-right">
+                      <Badge variant="outline" className="text-[10px] text-muted-foreground">{item.departamento}</Badge>
+                    </div>
+                    <div className="text-right flex-shrink-0">
+                      <div className="flex items-center gap-1 text-xs text-warning-foreground">
+                        <Clock className="w-3 h-3" />
+                        {item.prazo}
+                      </div>
+                      <div className="mt-1 w-20">
+                        <Progress value={item.progresso} className="h-1.5" />
+                        <p className="text-[10px] text-muted-foreground mt-0.5 text-right">{item.progresso}%</p>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </CardContent>
+        </Card>
       </div>
-
-      {/* Colaboradores com prazo crítico */}
-      <Card>
-        <CardHeader className="pb-2">
-          <CardTitle className="text-base">Colaboradores com Prazo Crítico</CardTitle>
-          <CardDescription>Treinamentos obrigatórios vencendo em 30 dias</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {data.colaboradoresCriticos.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-6">Nenhum prazo crítico nos próximos 30 dias.</p>
-          ) : (
-            <div className="space-y-3">
-              {data.colaboradoresCriticos.map((item, i) => (
-                <div key={i} className="flex items-center gap-4 p-3 rounded-lg bg-muted/40 hover:bg-muted/60 transition-colors">
-                  <div className="flex items-center justify-center w-8 h-8 rounded-full bg-warning/20 text-warning-foreground flex-shrink-0 font-semibold text-sm">
-                    {item.nome.split(' ').map((n: string) => n[0]).join('').slice(0, 2)}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium truncate">{item.nome}</p>
-                    <p className="text-xs text-muted-foreground truncate">{item.curso}</p>
-                  </div>
-                  <div className="hidden md:block text-right">
-                    <Badge variant="outline" className="text-[10px] text-muted-foreground">{item.departamento}</Badge>
-                  </div>
-                  <div className="text-right flex-shrink-0">
-                    <div className="flex items-center gap-1 text-xs text-warning-foreground">
-                      <Clock className="w-3 h-3" />
-                      {item.prazo}
-                    </div>
-                    <div className="mt-1 w-20">
-                      <Progress value={item.progresso} className="h-1.5" />
-                      <p className="text-[10px] text-muted-foreground mt-0.5 text-right">{item.progresso}%</p>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
     </div>
   )
 }

@@ -131,7 +131,7 @@ class CourseListSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'titulo', 'descricao', 'thumbnail', 'carga_horaria',
             'obrigatorio', 'prazo', 'publicado', 'categoria', 'tags',
-            'criado_em', 'versao', 'modalidade', 'criado_por_id', 'criado_por_nome',
+            'criado_em', 'atualizado_em', 'versao', 'modalidade', 'criado_por_id', 'criado_por_nome',
             'tem_avaliacao',
             'total_aulas', 'total_inscritos', 'meu_progresso',
         ]

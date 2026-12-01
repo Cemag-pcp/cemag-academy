@@ -8,6 +8,7 @@ from .views import (
 )
 
 from .time import MeuTimeViewSet
+from .senha import EsqueciSenhaView, RedefinirSenhaView
 
 router = DefaultRouter()
 router.register(r'meu-time',    MeuTimeViewSet,    basename='meu-time')
@@ -21,5 +22,7 @@ urlpatterns = [
     path('token/refresh/',   TokenRefreshView.as_view(),   name='token_refresh'),
     path('me/',              MeView.as_view(),              name='me'),
     path('change-password/', ChangePasswordView.as_view(), name='change_password'),
+    path('esqueci-senha/',   EsqueciSenhaView.as_view(),   name='esqueci_senha'),
+    path('redefinir-senha/', RedefinirSenhaView.as_view(), name='redefinir_senha'),
     path('', include(router.urls)),
 ]
