@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { Plus, Search, BookOpen, Loader2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -36,6 +37,7 @@ const POR_PAGINA = 9
 
 export function CursosList() {
   const { user } = useAuth()
+  const router = useRouter()
   const [search, setSearch] = useState('')
   const [categoria, setCategoria] = useState('todos')
   const [status, setStatus] = useState('todos')
@@ -45,6 +47,17 @@ export function CursosList() {
   const [editingCursoId, setEditingCursoId] = useState<string | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [recemCriado, setRecemCriado] = useState(false)
+  const [duplicando, setDuplicando] = useState(false)
+  // Aberto pelo botão "Editar" de dentro da trilha (/cursos?editar=<id>): ao voltar, retorna à trilha
+  const [voltarParaTrilha, setVoltarParaTrilha] = useState<string | null>(null)
+  useEffect(() => {
+    const id = new URLSearchParams(window.location.search).get('editar')
+    if (!id) return
+    setEditingCursoId(id)
+    setShowForm(true)
+    setVoltarParaTrilha(id)
+    window.history.replaceState(null, '', window.location.pathname)
+  }, [])
   const busca = useDebouncedValue(search.trim())
 
   // Filtros aplicados no servidor; a lista vem de 9 em 9 conforme a rolagem
@@ -73,6 +86,24 @@ export function CursosList() {
     setShowForm(true)
   }
 
+  // Cópia em rascunho, sem progresso de ninguém: abre direto para editar
+  async function handleDuplicate(cursoId: string) {
+    if (duplicando) return
+    setDuplicando(true)
+    const aviso = toast.loading('Duplicando trilha…')
+    try {
+      const copia = await api.post<{ id: string; titulo: string }>(`/courses/${cursoId}/duplicar/`)
+      toast.success(`"${copia.titulo}" criada como rascunho`, { id: aviso })
+      carregarFiltros()
+      setEditingCursoId(copia.id)
+      setShowForm(true)
+    } catch (error: any) {
+      toast.error(error?.message ?? 'Erro ao duplicar a trilha', { id: aviso })
+    } finally {
+      setDuplicando(false)
+    }
+  }
+
   async function handleToggleActive(cursoId: string) {
     const curso = cursos.find(c => c.id === cursoId)
     if (!curso) return
@@ -97,6 +128,10 @@ export function CursosList() {
           setRecemCriado(true)
         }}
         onBack={() => {
+          if (voltarParaTrilha) {
+            router.push(`/cursos/${voltarParaTrilha}`)
+            return
+          }
           setShowForm(false)
           setEditingCursoId(null)
           setRecemCriado(false)
@@ -214,6 +249,7 @@ export function CursosList() {
                 isAdmin={user.role === 'rh' || (user.role === 'gestor' && curso.criadoPor === user.id)}
                 onEdit={handleEdit}
                 onToggleActive={handleToggleActive}
+                onDuplicate={isAdmin ? handleDuplicate : undefined}
               />
             ))}
           </div>

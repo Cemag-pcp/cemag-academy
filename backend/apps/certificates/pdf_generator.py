@@ -169,6 +169,79 @@ def _wrap_text(text, max_chars=55):
     return lines
 
 
+def _itens_do_escopo(texto):
+    """Uma linha = um tópico; ignora linhas vazias e marcadores digitados (-, *, •, 1.)."""
+    import re
+    itens = []
+    for linha in texto.splitlines():
+        linha = re.sub(r'^\s*(?:[-*•▸]|\d+[.)])\s*', '', linha).strip()
+        if linha:
+            itens.append(linha)
+    return itens
+
+
+def _quebrar_por_largura(c, texto, fonte, tamanho, largura):
+    """Quebra o texto em linhas que caibam na largura (em pontos)."""
+    palavras, linhas, atual = texto.split(), [], ''
+    for p in palavras:
+        teste = f'{atual} {p}'.strip()
+        if c.stringWidth(teste, fonte, tamanho) <= largura:
+            atual = teste
+        else:
+            if atual:
+                linhas.append(atual)
+            atual = p
+    if atual:
+        linhas.append(atual)
+    return linhas or ['']
+
+
+def _desenhar_escopo(c, itens, y, limite_inferior):
+    """Conteúdo programático em duas colunas, de cima para baixo; o que não couber vira '+ N'."""
+    x1 = CONTENT_LEFT + 0.5 * cm
+    x2 = PAGE_W - 1.0 * cm
+    gap = 0.6 * cm
+    col_w = (x2 - x1 - gap) / 2
+    fonte, tam, linha_h = 'Helvetica', 7.5, 0.36 * cm
+
+    y -= 0.70 * cm
+    c.setStrokeColor(LINE_GRAY)
+    c.setLineWidth(0.4)
+    c.line(x1, y, x2, y)
+    y -= 0.45 * cm
+    c.setFont('Helvetica-Bold', 8)
+    c.setFillColor(TEXT_DARK)
+    c.drawString(x1, y, 'Conteúdo programático:')
+    y -= 0.45 * cm
+
+    topo = y
+    linhas_por_coluna = max(int((topo - limite_inferior) // linha_h), 1)
+    blocos = [_quebrar_por_largura(c, f'• {t}', fonte, tam, col_w - 0.2 * cm) for t in itens]
+
+    c.setFont(fonte, tam)
+    c.setFillColor(TEXT_MED)
+    coluna, usadas, desenhados = 0, 0, 0
+    for bloco in blocos:
+        if usadas + len(bloco) > linhas_por_coluna:
+            coluna += 1
+            usadas = 0
+            if coluna > 1:
+                break
+        x = x1 + coluna * (col_w + gap)
+        for i, ln in enumerate(bloco):
+            # continuação do tópico alinhada depois do marcador
+            c.drawString(x + (0.25 * cm if i else 0), topo - (usadas + i) * linha_h, ln)
+        usadas += len(bloco)
+        desenhados += 1
+
+    restantes = len(itens) - desenhados
+    if restantes:
+        c.setFont(fonte, 7)
+        c.setFillColor(LINE_GRAY)
+        c.drawRightString(x2, limite_inferior - 0.1 * cm, f'+ {restantes} tópico(s)')
+    return topo - linhas_por_coluna * linha_h
+
+
 # ── Gerador principal ──────────────────────────────────────────────────────────
 
 def generate_certificate_pdf(certificate):
@@ -242,8 +315,15 @@ def generate_certificate_pdf(certificate):
     y -= 0.60 * cm
     c.drawCentredString(CONTENT_CTR, y, 'Fortaleza,')
 
+    # ── 8a. Escopo da trilha (corpo do certificado) ───────────────────────────
+    # Preenchido pelo criador da trilha, um tópico por linha. Quando existe,
+    # substitui a lista automática de módulos e materiais.
+    escopo_itens = _itens_do_escopo(getattr(certificate.curso, 'escopo', '') or '')
+    if escopo_itens:
+        y = _desenhar_escopo(c, escopo_itens, y, limite_inferior=2.8 * cm + 1.0 * cm)
+
     # ── 8b. Módulos do curso ───────────────────────────────────────────────────
-    modulos = list(
+    modulos = [] if escopo_itens else list(
         certificate.curso.modulos.order_by('ordem').values_list('titulo', flat=True)
     )
     if modulos:
@@ -294,7 +374,7 @@ def generate_certificate_pdf(certificate):
             y -= row_h
 
     # ── 8c. Arquivos do Drive vinculados ao curso ──────────────────────────────
-    drive_files = list(
+    drive_files = [] if escopo_itens else list(
         certificate.curso.drive_files.order_by('order', 'name').values_list('name', flat=True)
     )
     if drive_files:

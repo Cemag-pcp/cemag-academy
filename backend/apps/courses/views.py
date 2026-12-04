@@ -87,6 +87,17 @@ class CourseViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         serializer.save(criado_por=self.request.user)
 
+    @action(detail=True, methods=['post'], url_path='duplicar', permission_classes=[IsRHOrGestor])
+    def duplicar(self, request, pk=None):
+        """Cópia da trilha como rascunho: mesmo material e configurações, sem
+        progresso de ninguém (ver duplicar.py)."""
+        from .duplicar import duplicar_trilha
+        copia = duplicar_trilha(self.get_object(), request.user)
+        return Response(
+            CourseDetailSerializer(copia, context=self.get_serializer_context()).data,
+            status=status.HTTP_201_CREATED,
+        )
+
     @action(detail=True, methods=['post'], url_path='publish', permission_classes=[IsRHOrGestor])
     def publish(self, request, pk=None):
         course = self.get_object()
@@ -228,8 +239,12 @@ class CourseViewSet(viewsets.ModelViewSet):
     def delete_lesson_file(self, request, file_id=None):
         """Delete a lesson file"""
         try:
+            from .duplicar import arquivo_em_uso
             lesson_file = LessonFile.objects.get(id=file_id)
-            lesson_file.arquivo.delete()  # Delete from S3
+            # Trilha duplicada aponta para o mesmo arquivo: só apaga do S3 se
+            # nenhuma outra aula usa
+            if not arquivo_em_uso(lesson_file.arquivo.name, exceto_id=lesson_file.id):
+                lesson_file.arquivo.delete(save=False)  # Delete from S3
             lesson_file.delete()  # Delete from DB
             return Response(status=status.HTTP_204_NO_CONTENT)
         except LessonFile.DoesNotExist:

@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect, useRef } from 'react'
-import { ArrowLeft, Plus, Trash2, Save, Eye, X, File, ClipboardList, PencilLine, CheckCircle2 } from 'lucide-react'
+import { ArrowLeft, Plus, Trash2, Save, Eye, X, File, ClipboardList, PencilLine, CheckCircle2, Check, ChevronLeft, ChevronRight, Cloud, CloudOff, Loader2, History, HardDrive } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -18,6 +18,9 @@ import { api } from '@/lib/api'
 import { useCargos } from '@/lib/use-cargos'
 import { SearchableMultiSelect } from '@/components/ui/searchable-multi-select'
 import { AssessmentForm } from '@/components/avaliacoes'
+import { Carregando } from '@/components/ui/carregando'
+import { cn } from '@/lib/utils'
+import { useAuth } from '@/lib/auth-context'
 
 interface CursoFormProps {
   cursoId?: string | null
@@ -28,10 +31,70 @@ interface CursoFormProps {
   recemCriado?: boolean
 }
 
+const ETAPAS = ['Informações gerais', 'Participantes', 'Aulas', 'Escopo', 'Avaliação'] as const
+const CATEGORIAS = [
+  'Normas Regulamentadoras', 'Instruções de Trabalho', 'Documentos', 'Segurança', 'Qualidade',
+  'Manutenção', 'Liderança', 'Técnico', 'Compliance', 'Geral',
+]
+
+/**
+ * Cópia local do formulário (navegador), para não perder nada ao recarregar a página
+ * ou cair a conexão. `snapshot` é o JSON dos dados; `idSalvo` é a trilha já criada
+ * no servidor pelo salvamento automático, se houver.
+ */
+interface RascunhoLocal {
+  snapshot: string
+  etapa: number
+  idSalvo: string | null
+  em: string
+}
+
+function chaveRascunho(userId: string, cursoId?: string | null) {
+  return `cemag:rascunho-trilha:${userId}:${cursoId ?? 'nova'}`
+}
+
+function lerRascunho(chave: string): RascunhoLocal | null {
+  try {
+    const bruto = localStorage.getItem(chave)
+    return bruto ? JSON.parse(bruto) : null
+  } catch {
+    return null
+  }
+}
+
+function gravarRascunho(chave: string, rascunho: RascunhoLocal) {
+  try { localStorage.setItem(chave, JSON.stringify(rascunho)) } catch { /* armazenamento cheio/bloqueado */ }
+}
+
+function apagarRascunho(chave: string) {
+  try { localStorage.removeItem(chave) } catch { /* ignora */ }
+}
+
+type EstadoAutosave = 'ocioso' | 'pendente' | 'salvando' | 'salvo' | 'offline' | 'local'
+
+const hora = (d: Date) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
+
+function StatusAutosave({ estado, em }: { estado: EstadoAutosave; em?: Date }) {
+  if (estado === 'ocioso') return null
+  const conteudo = {
+    pendente: { icone: <Cloud className="h-3 w-3" />, texto: 'Alterações ainda não salvas…' },
+    salvando: { icone: <Loader2 className="h-3 w-3 animate-spin" />, texto: 'Salvando rascunho…' },
+    salvo: { icone: <Cloud className="h-3 w-3" />, texto: `Rascunho salvo automaticamente${em ? ` às ${hora(em)}` : ''}` },
+    offline: { icone: <CloudOff className="h-3 w-3" />, texto: 'Sem conexão com o servidor: alterações guardadas neste navegador. Tentando de novo…' },
+    local: { icone: <HardDrive className="h-3 w-3" />, texto: 'Trilha publicada: alterações guardadas neste navegador até você salvar ou publicar.' },
+  }[estado]
+  return (
+    <p className={cn('mt-0.5 flex items-center gap-1 text-xs', estado === 'offline' ? 'text-amber-600' : 'text-muted-foreground')}>
+      {conteudo.icone} {conteudo.texto}
+    </p>
+  )
+}
+
 export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoFormProps) {
   const [form, setForm] = useState({
     titulo: '',
     descricao: '',
+    escopo: '',
     cargaHoraria: 8,
     categoria: 'Segurança',
     obrigatorio: false,
@@ -54,7 +117,140 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
   const [loading, setLoading] = useState(!!cursoId)
   const [existingAssessmentId, setExistingAssessmentId] = useState<string | null>(null)
   const [showAssessmentForm, setShowAssessmentForm] = useState(false)
+  // Etapas do formulário; recém-criada abre direto na Avaliação (próximo passo após salvar)
+  const [etapa, setEtapa] = useState(recemCriado ? 4 : 0)
   const avaliacaoRef = useRef<HTMLDivElement>(null)
+
+  // ── Salvamento automático ──
+  // Sempre guarda uma cópia no navegador; trilhas em rascunho também são salvas no servidor
+  // (trilha nova é criada como rascunho). Trilha publicada não é salva sozinha, para não
+  // despublicar nem remontar as aulas de quem já está fazendo: fica só a cópia local.
+  const { user } = useAuth()
+  const chave = user ? chaveRascunho(user.id, cursoId) : null
+  const idSalvoRef = useRef<string | null>(cursoId ?? null)
+  const baseRef = useRef<string | null>(null) // o que já está no servidor
+  const precisaBaseRef = useRef(true)
+  const salvandoRef = useRef(false)
+  const autosavePromiseRef = useRef<Promise<unknown> | null>(null)
+  const [autosave, setAutosave] = useState<{ estado: EstadoAutosave; em?: Date }>({ estado: 'ocioso' })
+  const [rascunhoLocal, setRascunhoLocal] = useState<RascunhoLocal | null>(null)
+
+  const snapshot = JSON.stringify({
+    form, departamentos, cargosAlvo, colaboradoresAlvo,
+    modulos: modulos.map(m => ({
+      id: m.id, titulo: m.titulo,
+      aulas: m.aulas.map(a => ({
+        id: a.id, titulo: a.titulo, tipo: a.tipo, conteudo: a.conteudo, duracao: a.duracao,
+        arquivo: a.arquivo?.name ?? null,
+      })),
+    })),
+  })
+
+  function escreverLocal() {
+    if (!chave) return
+    gravarRascunho(chave, { snapshot, etapa, idSalvo: idSalvoRef.current, em: new Date().toISOString() })
+  }
+
+  // Ao abrir (ou recarregar a trilha): marca o estado do servidor e procura cópia local não salva
+  useEffect(() => {
+    if (loading || !precisaBaseRef.current || !chave) return
+    precisaBaseRef.current = false
+    baseRef.current = snapshot
+    const salvo = lerRascunho(chave)
+    if (salvo && salvo.snapshot !== snapshot) setRascunhoLocal(salvo)
+    else if (salvo) apagarRascunho(chave)
+  }, [loading, snapshot, chave])
+
+  // A cada alteração: copia no navegador na hora e, após 3s parado, salva no servidor
+  useEffect(() => {
+    if (loading || precisaBaseRef.current || rascunhoLocal || !chave) return
+    if (snapshot === baseRef.current) return
+    escreverLocal()
+    const novoEstado: EstadoAutosave = form.publicado ? 'local' : 'pendente'
+    setAutosave(s => (s.estado === 'salvando' || s.estado === 'offline' || s.estado === novoEstado) ? s : { estado: novoEstado })
+    if (form.publicado || !form.titulo.trim()) return
+    const t = setTimeout(() => salvarAutomatico(snapshot), autosave.estado === 'offline' ? 15000 : 3000)
+    return () => clearTimeout(t)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshot, loading, rascunhoLocal, chave, autosave.estado])
+
+  // Mudar de etapa também fica guardado, para voltar no mesmo ponto
+  useEffect(() => {
+    if (!loading && !precisaBaseRef.current && !rascunhoLocal && snapshot !== baseRef.current) escreverLocal()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [etapa])
+
+  async function salvarAutomatico(snap: string) {
+    if (salvandoRef.current) return
+    salvandoRef.current = true
+    setAutosave({ estado: 'salvando' })
+    const envio = (async () => {
+      const payload = montarPayload(await montarModulos(false), false)
+      const id = idSalvoRef.current
+      if (id) {
+        await api.patch(`/courses/${id}/`, payload)
+      } else {
+        const criado = await api.post<any>('/courses/', payload)
+        idSalvoRef.current = String(criado.id)
+      }
+    })()
+    autosavePromiseRef.current = envio
+    try {
+      await envio
+      baseRef.current = snap
+      if (chave) {
+        // Guarda o id criado, para um recarregamento continuar na mesma trilha
+        const atual = lerRascunho(chave)
+        if (atual) gravarRascunho(chave, { ...atual, idSalvo: idSalvoRef.current })
+      }
+      setAutosave({ estado: 'salvo', em: new Date() })
+    } catch {
+      setAutosave({ estado: 'offline', em: new Date() })
+    } finally {
+      salvandoRef.current = false
+      autosavePromiseRef.current = null
+    }
+  }
+
+  function restaurarRascunho() {
+    const r = rascunhoLocal
+    if (!r) return
+    try {
+      const d = JSON.parse(r.snapshot)
+      setForm(d.form)
+      setDepartamentos(d.departamentos ?? [])
+      setCargosAlvo(d.cargosAlvo ?? [])
+      setColaboradoresAlvo(d.colaboradoresAlvo ?? [])
+      setModulos((d.modulos ?? []).map((m: any) => ({
+        ...m,
+        aulas: (m.aulas ?? []).map((a: any) => ({ ...a, arquivo: null as File | null })),
+      })))
+      setEtapa(r.etapa ?? 0)
+      if (r.idSalvo) idSalvoRef.current = r.idSalvo
+      toast.success('Alterações restauradas.')
+    } catch {
+      toast.error('Não foi possível restaurar as alterações.')
+    }
+    setRascunhoLocal(null)
+  }
+
+  function descartarRascunho() {
+    if (chave) apagarRascunho(chave)
+    setRascunhoLocal(null)
+  }
+
+  // Ao sair: se tudo já está no servidor, a cópia local não serve mais
+  function sair() {
+    if (chave && !rascunhoLocal && snapshot === baseRef.current) apagarRascunho(chave)
+    onBack()
+  }
+
+  const arquivosPerdidos = (() => {
+    if (!rascunhoLocal) return false
+    try {
+      return JSON.parse(rascunhoLocal.snapshot).modulos?.some((m: any) => m.aulas?.some((a: any) => a.arquivo))
+    } catch { return false }
+  })()
 
   // Recém-criado: rola até o card da avaliação, próximo passo natural
   useEffect(() => {
@@ -151,12 +347,14 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
 
   async function loadCurso() {
     if (!cursoId) return
+    precisaBaseRef.current = true
     setLoading(true)
     try {
       const data = await api.get<any>(`/courses/${cursoId}/`)
       setForm({
         titulo: data.titulo ?? '',
         descricao: data.descricao ?? '',
+        escopo: data.escopo ?? '',
         cargaHoraria: data.carga_horaria ?? 8,
         categoria: data.categoria ?? 'Segurança',
         obrigatorio: data.obrigatorio ?? false,
@@ -205,15 +403,30 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
     setModulos(prev => prev.filter(m => m.id !== id))
   }
 
-  async function handleSave(publish = false) {
-    if (!form.titulo.trim()) {
-      toast.error('O título da trilha é obrigatório.')
+  // Categorias: as padrão + a da trilha atual (trilhas antigas usam outras, ex.: "Normas Regulamentadoras")
+  const categoriaOpcoes = Array.from(new Set([...CATEGORIAS, ...(form.categoria ? [form.categoria] : [])]))
+
+  // Tópicos do escopo como vão para o certificado (uma linha = um tópico, sem marcadores digitados)
+  const topicosEscopo = form.escopo
+    .split(/\r?\n/)
+    .map(l => l.replace(/^\s*(?:[-*•▸]|\d+[.)])\s*/, '').trim())
+    .filter(Boolean)
+
+  function irParaEtapa(destino: number) {
+    if (destino < 0 || destino >= ETAPAS.length) return
+    // Sem título não dá para seguir: é o único campo obrigatório
+    if (destino > 0 && !form.titulo.trim()) {
+      toast.error('Informe o título da trilha para continuar.')
+      setEtapa(0)
       return
     }
-    setSaving(true)
-    try {
-      // Upload arquivos e obter URLs
-      const modulosComUrls = await Promise.all(modulos.map(async (m, mi) => {
+    setEtapa(destino)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+
+  /** Módulos no formato da API; `comUpload` envia os arquivos escolhidos (o salvamento automático não envia). */
+  async function montarModulos(comUpload: boolean) {
+    return Promise.all(modulos.map(async (m, mi) => {
         const aulasComUrls = await Promise.all(m.aulas.map(async (a, ai) => {
           let conteudoFinal = a.conteudo
 
@@ -223,7 +436,7 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
           }
 
           // Se tem arquivo, fazer upload
-          if (a.arquivo && ['video', 'pdf', 'imagem', 'excel'].includes(a.tipo)) {
+          if (comUpload && a.arquivo && ['video', 'pdf', 'imagem', 'excel'].includes(a.tipo)) {
             try {
               const formData = new FormData()
               formData.append('files', a.arquivo)
@@ -255,33 +468,57 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
           aulas: aulasComUrls,
         }
       }))
-      
-      const payload = {
-        titulo: form.titulo,
-        descricao: form.descricao,
-        carga_horaria: form.cargaHoraria,
-        categoria: form.categoria,
-        obrigatorio: form.obrigatorio,
-        prazo: form.prazo || null,
-        publicado: publish,
-        drive_folder_id: form.driveFolderId || null,
-        modalidade: form.modalidade,
-        departamentos_alvo: departamentos,
-        cargos_alvo: cargosAlvo,
-        colaboradores_alvo: colaboradoresAlvo,
-        tags: [],
-        modulos: modulosComUrls,
-      }
-      
-      if (cursoId) {
-        await api.patch(`/courses/${cursoId}/`, payload)
-        toast.success('Trilha atualizada com sucesso!')
+  }
+
+  function montarPayload(modulosApi: Awaited<ReturnType<typeof montarModulos>>, publicado: boolean) {
+    return {
+      titulo: form.titulo,
+      descricao: form.descricao,
+      escopo: form.escopo,
+      carga_horaria: form.cargaHoraria,
+      categoria: form.categoria,
+      obrigatorio: form.obrigatorio,
+      prazo: form.prazo || null,
+      publicado,
+      drive_folder_id: form.driveFolderId || null,
+      modalidade: form.modalidade,
+      departamentos_alvo: departamentos,
+      cargos_alvo: cargosAlvo,
+      colaboradores_alvo: colaboradoresAlvo,
+      tags: [],
+      modulos: modulosApi,
+    }
+  }
+
+  async function handleSave(publish = false) {
+    if (!form.titulo.trim()) {
+      toast.error('O título da trilha é obrigatório.')
+      return
+    }
+    setSaving(true)
+    // Espera um salvamento automático em andamento e bloqueia novos enquanto salva
+    await autosavePromiseRef.current?.catch(() => {})
+    salvandoRef.current = true
+    try {
+      const payload = montarPayload(await montarModulos(true), publish)
+      // Trilha nova pode já ter sido criada como rascunho pelo salvamento automático
+      let id = idSalvoRef.current
+      if (id) {
+        await api.patch(`/courses/${id}/`, payload)
       } else {
         const criado = await api.post<any>('/courses/', payload)
+        id = criado?.id ? String(criado.id) : null
+        idSalvoRef.current = id
+      }
+      if (chave) apagarRascunho(chave)
+      baseRef.current = snapshot
+      if (cursoId) {
+        toast.success('Trilha atualizada com sucesso!')
+      } else {
         toast.success(publish ? 'Trilha publicada com sucesso!' : 'Trilha salva como rascunho!')
         // Leva quem criou para dentro do curso, para concluir avaliação e demais etapas
-        if (onCreated && criado?.id) {
-          onCreated(String(criado.id))
+        if (onCreated && id) {
+          onCreated(id)
           return
         }
       }
@@ -289,6 +526,7 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
     } catch (e: any) {
       toast.error(e?.message ?? 'Erro ao salvar trilha.')
     } finally {
+      salvandoRef.current = false
       setSaving(false)
     }
   }
@@ -304,23 +542,20 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
   }
 
   if (loading) {
-    return (
-      <div className="p-6">
-        <p className="text-sm text-muted-foreground">Carregando trilha...</p>
-      </div>
-    )
+    return <Carregando />
   }
 
   return (
-    <div className="p-6 space-y-6 max-w-3xl mx-auto">
+    <div className="p-6 space-y-6 max-w-4xl mx-auto">
       {/* Cabeçalho */}
       <div className="flex items-center gap-4">
-        <Button variant="ghost" size="sm" onClick={onBack} className="gap-1.5 -ml-2">
+        <Button variant="ghost" size="sm" onClick={sair} className="gap-1.5 -ml-2">
           <ArrowLeft className="w-4 h-4" /> Voltar
         </Button>
         <div className="flex-1">
           <h2 className="text-lg font-bold">{cursoId ? 'Editar Trilha' : 'Criar Nova Trilha'}</h2>
-          <p className="text-sm text-muted-foreground">Preencha as informações do treinamento</p>
+          <p className="text-sm text-muted-foreground">Etapa {etapa + 1} de {ETAPAS.length}: {ETAPAS[etapa]}</p>
+          <StatusAutosave estado={autosave.estado} em={autosave.em} />
         </div>
         <div className="flex gap-2">
           <Button variant="outline" onClick={() => handleSave(false)} disabled={saving}>
@@ -331,6 +566,24 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
           </Button>
         </div>
       </div>
+
+      {/* Cópia local de uma edição que não chegou a ser salva (página recarregada, sem conexão…) */}
+      {rascunhoLocal && (
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 dark:border-amber-800 dark:bg-amber-950/40">
+          <History className="h-5 w-5 shrink-0 text-amber-600" />
+          <div className="flex-1 text-sm">
+            <p className="font-medium">Encontramos alterações que não foram salvas</p>
+            <p className="mt-0.5 text-muted-foreground">
+              Feitas em {new Date(rascunhoLocal.em).toLocaleDateString('pt-BR')} às {hora(new Date(rascunhoLocal.em))}. Deseja continuar de onde parou?
+              {arquivosPerdidos && ' Os arquivos escolhidos e ainda não enviados precisarão ser anexados de novo.'}
+            </p>
+          </div>
+          <div className="flex gap-2 shrink-0">
+            <Button size="sm" variant="outline" onClick={descartarRascunho}>Descartar</Button>
+            <Button size="sm" onClick={restaurarRascunho}>Restaurar</Button>
+          </div>
+        </div>
+      )}
 
       {/* Próximos passos logo após criar o curso */}
       {recemCriado && cursoId && (
@@ -352,75 +605,92 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
         </div>
       )}
 
+      {/* Etapas */}
+      <nav aria-label="Etapas da trilha" className="flex items-center">
+        {ETAPAS.map((nome, i) => {
+          const atual = i === etapa
+          const feita = i < etapa
+          return (
+            <div key={nome} className="flex items-center flex-1 last:flex-none">
+              <button
+                type="button"
+                onClick={() => irParaEtapa(i)}
+                className="flex items-center gap-2 group"
+                aria-current={atual ? 'step' : undefined}
+              >
+                <span className={cn(
+                  'flex h-8 w-8 items-center justify-center rounded-full border-2 text-sm font-semibold transition-colors',
+                  atual ? 'border-primary bg-primary text-primary-foreground'
+                    : feita ? 'border-primary bg-primary/10 text-primary'
+                      : 'border-border text-muted-foreground group-hover:border-primary/50',
+                )}>
+                  {feita ? <Check className="h-4 w-4" /> : i + 1}
+                </span>
+                <span className={cn('text-sm whitespace-nowrap hidden sm:inline', atual ? 'font-semibold text-foreground' : 'text-muted-foreground')}>
+                  {nome}
+                </span>
+              </button>
+              {i < ETAPAS.length - 1 && (
+                <div className={cn('mx-3 h-0.5 flex-1 rounded-full', i < etapa ? 'bg-primary' : 'bg-border')} />
+              )}
+            </div>
+          )
+        })}
+      </nav>
+
+      {etapa === 0 && (
+        <>
       {/* Informações gerais */}
       <Card>
         <CardHeader className="pb-4">
           <CardTitle className="text-base">Informações Gerais</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 gap-4">
+          {/* Identificação */}
+          <div className="space-y-4">
             <div>
-              <Label>Título da Trilha *</Label>
+              <Label htmlFor="titulo">Título da trilha *</Label>
               <Input
+                id="titulo"
                 value={form.titulo}
                 onChange={e => setForm(p => ({ ...p, titulo: e.target.value }))}
-                placeholder="Ex: Segurança em Operações de Campo"
-                className="mt-1"
+                placeholder="Ex.: Segurança em Operações de Campo"
+                className="mt-1.5"
               />
             </div>
             <div>
-              <Label>Descrição</Label>
+              <Label htmlFor="descricao">Descrição</Label>
               <Textarea
+                id="descricao"
                 value={form.descricao}
                 onChange={e => setForm(p => ({ ...p, descricao: e.target.value }))}
-                placeholder="Descreva os objetivos e conteúdo da trilha..."
-                className="mt-1 min-h-[80px]"
+                placeholder="Objetivo e conteúdo da trilha — aparece na apresentação para quem for fazer."
+                className="mt-1.5 min-h-[96px]"
               />
             </div>
           </div>
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-            <div>
-              <Label>Carga Horária (h)</Label>
-              <Input
-                type="number"
-                value={form.cargaHoraria}
-                onChange={e => setForm(p => ({ ...p, cargaHoraria: Number(e.target.value) }))}
-                className="mt-1"
-                min={1}
-              />
-            </div>
+
+          <Separator />
+
+          {/* Classificação e regras */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div>
               <Label>Categoria</Label>
               <Select value={form.categoria} onValueChange={v => setForm(p => ({ ...p, categoria: v }))}>
-                <SelectTrigger className="mt-1">
-                  <SelectValue />
+                <SelectTrigger className="mt-1.5 w-full">
+                  <SelectValue placeholder="Selecione" />
                 </SelectTrigger>
                 <SelectContent>
-                  {['Segurança', 'Manutenção', 'Liderança', 'Qualidade', 'Técnico', 'Compliance'].map(c => (
+                  {categoriaOpcoes.map(c => (
                     <SelectItem key={c} value={c}>{c}</SelectItem>
                   ))}
                 </SelectContent>
               </Select>
             </div>
             <div>
-              <Label>Prazo</Label>
-              <Input
-                type="date"
-                value={form.prazo}
-                onChange={e => setForm(p => ({ ...p, prazo: e.target.value }))}
-                className="mt-1"
-              />
-            </div>
-          </div>
-          <div className="flex items-center gap-6 flex-wrap">
-            <div className="flex items-center gap-2">
-              <Switch checked={form.obrigatorio} onCheckedChange={v => setForm(p => ({ ...p, obrigatorio: v }))} id="obrigatorio" />
-              <Label htmlFor="obrigatorio" className="cursor-pointer">Trilha Obrigatória</Label>
-            </div>
-            <div className="flex items-center gap-2">
               <Label>Modalidade</Label>
               <Select value={form.modalidade} onValueChange={v => setForm(p => ({ ...p, modalidade: v }))}>
-                <SelectTrigger className="w-32 h-8 text-xs">
+                <SelectTrigger className="mt-1.5 w-full">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -429,8 +699,57 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
                 </SelectContent>
               </Select>
             </div>
+            <div>
+              <Label htmlFor="carga">Carga horária (horas)</Label>
+              <Input
+                id="carga"
+                type="number"
+                value={form.cargaHoraria}
+                onChange={e => setForm(p => ({ ...p, cargaHoraria: Number(e.target.value) }))}
+                className="mt-1.5"
+                min={1}
+              />
+            </div>
+            <div>
+              <Label htmlFor="prazo">Prazo para concluir</Label>
+              <Input
+                id="prazo"
+                type="date"
+                value={form.prazo}
+                onChange={e => setForm(p => ({ ...p, prazo: e.target.value }))}
+                className="mt-1.5"
+              />
+            </div>
+            <label
+              htmlFor="obrigatorio"
+              className="sm:col-span-1 lg:col-span-2 flex items-center justify-between gap-4 rounded-lg border border-border px-4 py-3 cursor-pointer hover:bg-muted/30 transition-colors self-end"
+            >
+              <span>
+                <span className="block text-sm font-medium">Trilha obrigatória</span>
+                <span className="block text-xs text-muted-foreground">Aparece como obrigatória para quem recebe a trilha.</span>
+              </span>
+              <Switch
+                id="obrigatorio"
+                checked={form.obrigatorio}
+                onCheckedChange={v => setForm(p => ({ ...p, obrigatorio: v }))}
+              />
+            </label>
           </div>
 
+        </CardContent>
+      </Card>
+        </>
+      )}
+
+      {etapa === 1 && (
+        <>
+      {/* Participantes: quem recebe a trilha */}
+      <Card>
+        <CardHeader className="pb-4">
+          <CardTitle className="text-base">Participantes</CardTitle>
+          <p className="text-xs text-muted-foreground">Escolha por setor, cargo ou pessoa. Quem se encaixar recebe a trilha.</p>
+        </CardHeader>
+        <CardContent className="space-y-4">
           {/* Público-alvo: setores e cargos */}
           <div className="space-y-3">
             <div className="grid gap-3 sm:grid-cols-2">
@@ -547,6 +866,19 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
             </div>
           </div>
 
+        </CardContent>
+      </Card>
+        </>
+      )}
+
+      {etapa === 2 && (
+        <>
+      {/* Materiais do Google Drive */}
+      <Card>
+        <CardHeader className="pb-4">
+          <CardTitle className="text-base">Materiais do Google Drive</CardTitle>
+        </CardHeader>
+        <CardContent>
           {/* Google Drive */}
           <div>
             <Label>ID da Pasta do Google Drive</Label>
@@ -562,36 +894,6 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
           </div>
         </CardContent>
       </Card>
-
-      {/* Avaliação — só em modo edição */}
-      {cursoId && (
-        <Card
-          ref={avaliacaoRef}
-          className={recemCriado && !existingAssessmentId ? 'border-primary/50 ring-2 ring-primary/20' : undefined}
-        >
-          <CardHeader className="pb-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <CardTitle className="text-base">Avaliação Final</CardTitle>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  {existingAssessmentId ? 'Esta trilha já possui uma avaliação.' : 'Nenhuma avaliação cadastrada para esta trilha.'}
-                </p>
-              </div>
-              <Button
-                variant={existingAssessmentId ? 'outline' : 'default'}
-                size="sm"
-                className="gap-1.5"
-                onClick={() => setShowAssessmentForm(true)}
-              >
-                {existingAssessmentId
-                  ? <><PencilLine className="w-3.5 h-3.5" /> Editar Avaliação</>
-                  : <><ClipboardList className="w-3.5 h-3.5" /> Nova Avaliação</>
-                }
-              </Button>
-            </div>
-          </CardHeader>
-        </Card>
-      )}
 
       {/* Módulos */}
       <Card>
@@ -776,6 +1078,115 @@ export function CursoForm({ cursoId, onBack, onCreated, recemCriado }: CursoForm
         </CardContent>
       </Card>
 
+        </>
+      )}
+
+      {etapa === 3 && (
+        <Card>
+          <CardHeader className="pb-4">
+            <CardTitle className="text-base">Escopo da trilha</CardTitle>
+            <p className="text-xs text-muted-foreground">
+              Liste tudo o que será visto na trilha, um tópico por linha. Esse conteúdo aparece no
+              certificado como &quot;Conteúdo programático&quot;.
+            </p>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <Textarea
+              value={form.escopo}
+              onChange={e => setForm(p => ({ ...p, escopo: e.target.value }))}
+              placeholder={['Conceitos de trabalho em altura', 'Equipamentos de proteção individual', 'Sistemas de ancoragem', 'Procedimentos de resgate'].join('\n')}
+              className="min-h-[220px] font-normal leading-relaxed"
+            />
+            {topicosEscopo.length > 0 ? (
+              <div className="rounded-md border bg-muted/30 px-4 py-3">
+                <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground mb-2">
+                  No certificado · {topicosEscopo.length} {topicosEscopo.length === 1 ? 'tópico' : 'tópicos'}
+                </p>
+                <ul className="grid sm:grid-cols-2 gap-x-6 gap-y-1 text-sm">
+                  {topicosEscopo.map((t, i) => (
+                    <li key={i} className="flex gap-2"><span className="text-primary">•</span><span>{t}</span></li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Sem escopo, o certificado lista os módulos e materiais da trilha automaticamente.
+              </p>
+            )}
+          </CardContent>
+        </Card>
+      )}
+
+      {etapa === 4 && (
+        <>
+      {/* Avaliação — só em modo edição */}
+      {cursoId && (
+        <Card
+          ref={avaliacaoRef}
+          className={recemCriado && !existingAssessmentId ? 'border-primary/50 ring-2 ring-primary/20' : undefined}
+        >
+          <CardHeader className="pb-4">
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle className="text-base">Avaliação Final</CardTitle>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {existingAssessmentId ? 'Esta trilha já possui uma avaliação.' : 'Nenhuma avaliação cadastrada para esta trilha.'}
+                </p>
+              </div>
+              <Button
+                variant={existingAssessmentId ? 'outline' : 'default'}
+                size="sm"
+                className="gap-1.5"
+                onClick={() => setShowAssessmentForm(true)}
+              >
+                {existingAssessmentId
+                  ? <><PencilLine className="w-3.5 h-3.5" /> Editar Avaliação</>
+                  : <><ClipboardList className="w-3.5 h-3.5" /> Nova Avaliação</>
+                }
+              </Button>
+            </div>
+          </CardHeader>
+        </Card>
+      )}
+
+          {!cursoId && (
+            <Card>
+              <CardHeader className="pb-4">
+                <CardTitle className="text-base">Avaliação Final</CardTitle>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  A avaliação é criada depois que a trilha é salva pela primeira vez.
+                </p>
+              </CardHeader>
+              <CardContent>
+                <Button className="gap-1.5" onClick={() => handleSave(false)} disabled={saving}>
+                  <ClipboardList className="w-3.5 h-3.5" /> Salvar rascunho e criar avaliação
+                </Button>
+              </CardContent>
+            </Card>
+          )}
+        </>
+      )}
+
+      {/* Navegação entre etapas */}
+      <div className="flex items-center justify-between pt-2">
+        <Button variant="outline" onClick={() => irParaEtapa(etapa - 1)} disabled={etapa === 0} className="gap-1.5">
+          <ChevronLeft className="w-4 h-4" /> Anterior
+        </Button>
+        {etapa < ETAPAS.length - 1 ? (
+          <Button onClick={() => irParaEtapa(etapa + 1)} className="gap-1.5">
+            Próximo: {ETAPAS[etapa + 1]} <ChevronRight className="w-4 h-4" />
+          </Button>
+        ) : (
+          <div className="flex gap-2">
+            <Button variant="outline" onClick={() => handleSave(false)} disabled={saving}>
+              <Save className="w-4 h-4 mr-1.5" /> Salvar Rascunho
+            </Button>
+            <Button onClick={() => handleSave(true)} disabled={saving}>
+              <Eye className="w-4 h-4 mr-1.5" /> Publicar
+            </Button>
+          </div>
+        )}
+      </div>
 
     </div>
   )

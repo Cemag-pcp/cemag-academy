@@ -1,6 +1,6 @@
 'use client'
 
-import { BookOpen, Clock, Users, UserPen, ChevronRight, CalendarDays, History, Lock, MoreVertical, Edit, Ban, ClipboardList } from 'lucide-react'
+import { BookOpen, Clock, Users, UserPen, ChevronRight, CalendarDays, History, Lock, MoreVertical, Edit, Ban, ClipboardList, Copy } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -29,6 +29,8 @@ interface CursoCardProps {
   isAdmin?: boolean
   onEdit?: (cursoId: string) => void
   onToggleActive?: (cursoId: string) => void
+  /** Duplicar como rascunho (RH e gestores, mesmo de trilha de outro criador) */
+  onDuplicate?: (cursoId: string) => void
 }
 
 export function CursoCard({ 
@@ -38,7 +40,8 @@ export function CursoCard({
   showActions = true,
   isAdmin = false,
   onEdit,
-  onToggleActive
+  onToggleActive,
+  onDuplicate
 }: CursoCardProps) {
   const catColor = CATEGORY_COLORS[curso.categoria] ?? CATEGORY_COLORS.default
   const status = progresso?.status ?? 'nao_iniciado'
@@ -161,7 +164,7 @@ export function CursoCard({
             </span>
           )}
           <div className="flex items-center gap-1 ml-auto">
-            {isAdmin && onEdit && onToggleActive && (
+            {((isAdmin && onEdit && onToggleActive) || onDuplicate) && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
                   <Button variant="ghost" size="sm" className="h-7 w-7 p-0">
@@ -169,20 +172,33 @@ export function CursoCard({
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
-                  <DropdownMenuItem onClick={(e) => {
-                    e.stopPropagation()
-                    onEdit(curso.id)
-                  }}>
-                    <Edit className="w-3.5 h-3.5 mr-2" />
-                    Editar Trilha
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={(e) => {
-                    e.stopPropagation()
-                    onToggleActive(curso.id)
-                  }}>
-                    <Ban className="w-3.5 h-3.5 mr-2" />
-                    {curso.publicado ? 'Inativar' : 'Ativar'}
-                  </DropdownMenuItem>
+                  {isAdmin && onEdit && onToggleActive && (
+                    <>
+                      <DropdownMenuItem onClick={(e) => {
+                        e.stopPropagation()
+                        onEdit(curso.id)
+                      }}>
+                        <Edit className="w-3.5 h-3.5 mr-2" />
+                        Editar Trilha
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={(e) => {
+                        e.stopPropagation()
+                        onToggleActive(curso.id)
+                      }}>
+                        <Ban className="w-3.5 h-3.5 mr-2" />
+                        {curso.publicado ? 'Inativar' : 'Ativar'}
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                  {onDuplicate && (
+                    <DropdownMenuItem onClick={(e) => {
+                      e.stopPropagation()
+                      onDuplicate(curso.id)
+                    }}>
+                      <Copy className="w-3.5 h-3.5 mr-2" />
+                      Duplicar como rascunho
+                    </DropdownMenuItem>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             )}

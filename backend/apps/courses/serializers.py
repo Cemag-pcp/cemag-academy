@@ -202,7 +202,7 @@ class CourseDetailSerializer(serializers.ModelSerializer):
     class Meta:
         model = Course
         fields = [
-            'id', 'titulo', 'descricao', 'thumbnail', 'carga_horaria',
+            'id', 'titulo', 'descricao', 'escopo', 'thumbnail', 'carga_horaria',
             'modulos', 'avaliacao', 'obrigatorio', 'prazo',
             'departamentos_alvo', 'cargos_alvo', 'roles_alvo', 'colaboradores_alvo',
             'versao', 'publicado', 'criado_por', 'criado_em', 'atualizado_em',

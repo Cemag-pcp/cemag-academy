@@ -6,7 +6,7 @@ import {
   ArrowLeft, CheckCircle2, Circle, Play, FileText, Image as ImageIcon,
   FileSpreadsheet, Video, Clock, Users, Award, ChevronDown, ChevronRight,
   Star, MessageSquare, BookOpen, CloudIcon, ExternalLink, File, AlertTriangle,
-  X, XCircle, ShieldAlert, ClipboardList, Loader2, ListChecks, Maximize2, ChevronLeft,
+  X, XCircle, Pencil, ShieldAlert, ClipboardList, Loader2, ListChecks, Maximize2, ChevronLeft,
   PanelLeftClose, PanelLeftOpen, Lock, Info,
 } from 'lucide-react'
 import { RespostasTentativasDialog } from '@/components/avaliacoes/respostas-tentativas-dialog'
@@ -17,7 +17,6 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import { Textarea } from '@/components/ui/textarea'
-import { Skeleton } from '@/components/ui/skeleton'
 import {
   Dialog,
   DialogContent,
@@ -33,6 +32,7 @@ import { DriveSyncPanel } from './drive-sync-panel'
 import { DriveFileViewer } from './drive-file-viewer'
 import { CursoRespostasPanel } from './curso-respostas-panel'
 import { cn } from '@/lib/utils'
+import { Carregando } from '@/components/ui/carregando'
 
 /**
  * Converte links de vídeo para o formato que pode ser exibido dentro da página.
@@ -302,15 +302,7 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
   }, [progresso?.aulasCompletas?.length, progresso?.arquivosDriveCompletos?.length])
 
   if (loading || !curso) {
-    return (
-      <div className="flex flex-col h-full p-6 space-y-4">
-        <Skeleton className="h-14 w-full rounded-lg" />
-        <div className="flex gap-4 flex-1">
-          <Skeleton className="w-72 h-96 rounded-xl" />
-          <Skeleton className="flex-1 h-96 rounded-xl" />
-        </div>
-      </div>
-    )
+    return <Carregando />
   }
 
   const totalAulas = curso.modulos.reduce((acc, m) => acc + m.aulas.length, 0)
@@ -556,6 +548,18 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
           >
             <CloudIcon className="h-4 w-4" />
             {driveMode ? 'Fechar Drive' : 'Arquivos Drive'}
+          </Button>
+        )}
+        {/* Quem criou a trilha (ou o RH) pode editá-la daqui */}
+        {(user?.role === 'rh' || (user?.role === 'gestor' && curso.criadoPor === user.id)) && !avaliando && (
+          <Button
+            size="sm"
+            variant="outline"
+            className="flex-shrink-0 gap-1.5"
+            onClick={() => router.push(`/cursos?editar=${curso.id}`)}
+          >
+            <Pencil className="h-4 w-4" />
+            Editar
           </Button>
         )}
       </div>

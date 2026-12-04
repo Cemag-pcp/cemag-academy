@@ -120,6 +120,8 @@ class Course(models.Model):
     id                  = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     titulo              = models.CharField(max_length=300)
     descricao           = models.TextField(blank=True)
+    # Escopo / conteúdo programático: um tópico por linha. É o corpo do certificado.
+    escopo              = models.TextField(blank=True, default='', db_default='')
     thumbnail           = models.ImageField(upload_to='thumbnails/', null=True, blank=True)
     carga_horaria       = models.PositiveIntegerField(default=0, help_text='Horas')
     avaliacao           = models.OneToOneField(
