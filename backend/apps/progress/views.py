@@ -207,12 +207,24 @@ class CourseProgressViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
+        # ?meu=1: só o progresso de quem está logado (tela da trilha). Sem isso, RH/gestor
+        # receberiam o progresso de outras pessoas e veriam/alterariam o andamento delas.
+        if self.request.query_params.get('meu'):
+            return CourseProgress.objects.filter(colaborador=user).select_related('curso')
         if user.role == 'rh':
             return CourseProgress.objects.select_related('colaborador', 'curso').all()
         if user.role == 'gestor':
             # Desativado não aparece para o gestor (o RH continua vendo o histórico)
             return CourseProgress.objects.select_related('colaborador', 'curso').filter(colaborador__status='ativo')
         return CourseProgress.objects.filter(colaborador=user).select_related('curso')
+
+    def _meu_progresso(self):
+        """Concluir aulas e fazer a prova só no próprio progresso (vale também para RH/gestor)."""
+        from rest_framework.exceptions import PermissionDenied
+        progress = self.get_object()
+        if progress.colaborador_id != self.request.user.pk:
+            raise PermissionDenied('Este progresso é de outra pessoa.')
+        return progress
 
     def get_permissions(self):
         if self.action in ('update', 'partial_update', 'destroy', 'feedback'):
@@ -227,7 +239,7 @@ class CourseProgressViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'], url_path='complete-lesson')
     def complete_lesson(self, request, pk=None):
-        progress = self.get_object()
+        progress = self._meu_progresso()
         serializer = MarkLessonCompleteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -255,7 +267,7 @@ class CourseProgressViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'], url_path='uncomplete-lesson')
     def uncomplete_lesson(self, request, pk=None):
-        progress = self.get_object()
+        progress = self._meu_progresso()
         serializer = MarkLessonCompleteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
 
@@ -270,7 +282,7 @@ class CourseProgressViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'], url_path='complete-drive-file')
     def complete_drive_file(self, request, pk=None):
-        progress = self.get_object()
+        progress = self._meu_progresso()
         drive_id = str(request.data.get('drive_id', '')).strip()
         if not drive_id:
             return Response({'detail': 'drive_id é obrigatório.'}, status=400)
@@ -293,7 +305,7 @@ class CourseProgressViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'], url_path='uncomplete-drive-file')
     def uncomplete_drive_file(self, request, pk=None):
-        progress = self.get_object()
+        progress = self._meu_progresso()
         drive_id = str(request.data.get('drive_id', '')).strip()
         if not drive_id:
             return Response({'detail': 'drive_id é obrigatório.'}, status=400)
@@ -307,7 +319,7 @@ class CourseProgressViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'], url_path='submit-assessment')
     def submit_assessment(self, request, pk=None):
-        progress = self.get_object()
+        progress = self._meu_progresso()
         curso = progress.curso
 
         if not hasattr(curso, 'avaliacao') or not curso.avaliacao:

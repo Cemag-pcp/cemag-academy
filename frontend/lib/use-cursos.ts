@@ -216,7 +216,7 @@ export function useCursoDetail(cursoId: string) {
       try {
         const [cursoRaw, progressRaw, discRaw] = await Promise.all([
           api.get<any>(`/courses/${cursoId}/`),
-          getAll<any>(`/progress/?curso=${cursoId}`),
+          getAll<any>(`/progress/?curso=${cursoId}&meu=1`),
           api.get<any[]>(`/courses/${cursoId}/discussions/`).catch(() => []),
         ])
         if (cancelled) return
