@@ -33,8 +33,22 @@ class CourseViewSet(viewsets.ModelViewSet):
         vis = Visibilidade(qs.prefetch_related('colaboradores_alvo'))
         return qs.filter(id__in=[c.id for c in vis.cursos_de(user)])
 
+    def _atribuidas_a_mim(self, qs):
+        """Só as trilhas do próprio usuário (mesma regra da home): publicadas a que
+        ele tem acesso + as que ele já começou. Usado por RH/gestor, que por padrão
+        veem todas as trilhas."""
+        from .visibilidade import Visibilidade
+        from apps.progress.models import CourseProgress
+        user = self.request.user
+        publicadas = Course.objects.filter(publicado=True).prefetch_related('colaboradores_alvo')
+        ids = {c.id for c in Visibilidade(publicadas).cursos_de(user)}
+        ids |= set(CourseProgress.objects.filter(colaborador=user).values_list('curso_id', flat=True))
+        return qs.filter(id__in=ids)
+
     def get_queryset(self):
         qs = self._visiveis().select_related('avaliacao', 'criado_por')
+        if self.request.query_params.get('atribuidas') in ('1', 'true'):
+            qs = self._atribuidas_a_mim(qs)
         if self.action == 'list':
             # Listagem paginada (cards): contagens numa consulta só, sem carregar aulas
             from django.db.models import Count

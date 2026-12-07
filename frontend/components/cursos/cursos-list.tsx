@@ -51,7 +51,13 @@ export function CursosList() {
   // Aberto pelo botão "Editar" de dentro da trilha (/cursos?editar=<id>): ao voltar, retorna à trilha
   const [voltarParaTrilha, setVoltarParaTrilha] = useState<string | null>(null)
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get('editar')
+    const params = new URLSearchParams(window.location.search)
+    // "Ver todas" de "Minhas trilhas pendentes" (home): abre só as trilhas atribuídas a quem está logado
+    if (params.get('atribuidas')) {
+      setStatus('atribuidas')
+      window.history.replaceState(null, '', window.location.pathname)
+    }
+    const id = params.get('editar')
     if (!id) return
     setEditingCursoId(id)
     setShowForm(true)
@@ -69,6 +75,7 @@ export function CursosList() {
     categoria: categoria === 'todos' ? undefined : categoria,
     publicado: status === 'publicado' ? 'true' : status === 'rascunho' ? 'false' : undefined,
     obrigatorio: status === 'obrigatorio' ? 'true' : undefined,
+    atribuidas: status === 'atribuidas' ? 'true' : undefined,
     criado_por: criadoPor,
   }, { pageSize: POR_PAGINA, map: mapCursoLista })
 
@@ -193,6 +200,7 @@ export function CursosList() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="todos">Todos</SelectItem>
+              <SelectItem value="atribuidas">Atribuídas a mim</SelectItem>
               <SelectItem value="publicado">Publicados</SelectItem>
               <SelectItem value="rascunho">Rascunhos</SelectItem>
               <SelectItem value="obrigatorio">Obrigatórios</SelectItem>

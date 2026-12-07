@@ -34,7 +34,7 @@ export function MinhasTrilhasPendentes() {
               {pendentes.length} {pendentes.length === 1 ? 'trilha atribuída a você ainda não concluída' : 'trilhas atribuídas a você ainda não concluídas'}
             </CardDescription>
           </div>
-          <Button variant="outline" size="sm" onClick={() => router.push('/cursos')}>
+          <Button variant="outline" size="sm" onClick={() => router.push('/cursos?atribuidas=1')}>
             Ver todas
           </Button>
         </div>
