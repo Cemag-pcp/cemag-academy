@@ -162,6 +162,7 @@ class CourseListSerializer(serializers.ModelSerializer):
             'nota_avaliacao': p.nota_avaliacao, 'status_avaliacao': p.status_avaliacao,
             'tentativas_realizadas': p.tentativas_realizadas, 'data_inicio': p.data_inicio,
             'data_conclusao': p.data_conclusao, 'certificado_gerado': p.certificado_gerado,
+            'feedback_gestor': p.feedback_gestor,
         }
 
     def get_tem_avaliacao(self, obj):

@@ -1,13 +1,14 @@
 from django.db.models import Q
 from django.utils import timezone
-from rest_framework import mixins, viewsets
+from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.filters import OrderingFilter, SearchFilter
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from apps.accounts.models import Department
 from apps.accounts.permissions import IsRHOrGestor
-from .models import AvaliacaoEficacia
+from .models import AvaliacaoEficacia, criar_avaliacao_eficacia
 from .serializers import AvaliacaoEficaciaSerializer, AvaliarSerializer
 
 
@@ -84,6 +85,59 @@ class AvaliacaoEficaciaViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin,
             'pendentes_meu_parecer': qs.filter(**{f'eficaz_{papel}__isnull': True}).count(),
             'nao_eficazes': qs.filter(Q(eficaz_chefia=False) | Q(eficaz_rh=False)).count(),
             'papel': papel,
+        })
+
+    @action(detail=False, methods=['get', 'post'], url_path='minha', permission_classes=[IsAuthenticated])
+    def minha(self, request):
+        """
+        Autoavaliação de eficácia de quem está logado numa trilha (?curso=<id> / {"curso": id}).
+        Liberada logo depois que a pessoa faz a prova (qualquer resultado) ou, sem prova, ao concluir todo o conteúdo.
+        É respondida uma vez só.
+        """
+        from apps.courses.models import Course
+        from apps.progress.models import CourseProgress
+        from apps.progress.views import _recalc_percentual, conteudo_concluido
+        curso_id = request.query_params.get('curso') or request.data.get('curso')
+        curso = Course.objects.filter(pk=curso_id).select_related('avaliacao').first() if curso_id else None
+        if not curso:
+            return Response({'detail': 'Trilha não encontrada.'}, status=status.HTTP_404_NOT_FOUND)
+
+        progresso = CourseProgress.objects.filter(colaborador=request.user, curso=curso).first()
+        tem_prova = hasattr(curso, 'avaliacao') and curso.avaliacao is not None
+        if not progresso:
+            liberada = False
+        elif tem_prova:
+            # Libera assim que a prova é feita (aprovada, reprovada ou aguardando correção)
+            liberada = bool(progresso.status_avaliacao)
+        else:
+            liberada = conteudo_concluido(progresso)
+        avaliacao = AvaliacaoEficacia.objects.filter(colaborador=request.user, curso=curso).first()
+
+        if request.method == 'POST':
+            if not liberada:
+                return Response({'detail': 'A avaliação de eficácia libera depois que você faz a avaliação final.'},
+                                status=status.HTTP_400_BAD_REQUEST)
+            if avaliacao and avaliacao.eficaz_colaborador is not None:
+                return Response({'detail': 'Você já respondeu a avaliação de eficácia desta trilha.'},
+                                status=status.HTTP_400_BAD_REQUEST)
+            dados = AvaliarSerializer(data=request.data)
+            dados.is_valid(raise_exception=True)
+            avaliacao = avaliacao or criar_avaliacao_eficacia(request.user, curso)
+            avaliacao.eficaz_colaborador = dados.validated_data['eficaz']
+            avaliacao.justificativa_colaborador = dados.validated_data.get('justificativa', '').strip()
+            avaliacao.colaborador_em = timezone.now()
+            avaliacao.save(update_fields=['eficaz_colaborador', 'justificativa_colaborador', 'colaborador_em'])
+            # A eficácia é a última etapa: entra no percentual da trilha
+            _recalc_percentual(progresso)
+            progresso.save(update_fields=['percentual', 'atualizado_em'])
+
+        respondida = bool(avaliacao and avaliacao.eficaz_colaborador is not None)
+        return Response({
+            'liberada': liberada,
+            'respondida': respondida,
+            'eficaz': avaliacao.eficaz_colaborador if respondida else None,
+            'justificativa': avaliacao.justificativa_colaborador if respondida else '',
+            'respondida_em': avaliacao.colaborador_em if respondida else None,
         })
 
     @action(detail=True, methods=['post'])

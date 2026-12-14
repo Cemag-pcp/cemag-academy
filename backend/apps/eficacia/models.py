@@ -1,9 +1,10 @@
 """
 Avaliação de eficácia do treinamento.
 
-Depois que o colaborador conclui uma trilha, a chefia (gestor do setor) e o RH
-avaliam se o treinamento foi eficaz — cada um registra "eficaz / não eficaz" e
-uma justificativa. A avaliação está concluída quando os dois responderam.
+Depois que o colaborador conclui uma trilha, ele mesmo responde se o treinamento
+foi eficaz (autoavaliação, última etapa da trilha). A chefia (gestor do setor) e o
+RH também registram "eficaz / não eficaz" e uma justificativa. A avaliação está
+concluída quando chefia e RH responderam.
 """
 import uuid
 
@@ -22,6 +23,11 @@ class AvaliacaoEficacia(models.Model):
     curso       = models.ForeignKey('courses.Course', on_delete=models.CASCADE,
                                     related_name='avaliacoes_eficacia')
     criada_em   = models.DateTimeField(auto_now_add=True)
+
+    # Autoavaliação do próprio colaborador — última etapa da trilha, logo após a prova
+    eficaz_colaborador        = models.BooleanField(null=True, blank=True)
+    justificativa_colaborador = models.TextField(blank=True, default='', db_default='')
+    colaborador_em            = models.DateTimeField(null=True, blank=True)
 
     # Parecer da chefia
     eficaz_chefia        = models.BooleanField(null=True, blank=True)

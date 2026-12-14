@@ -7,7 +7,7 @@ import {
   FileSpreadsheet, Video, Clock, Users, Award, ChevronDown, ChevronRight,
   Star, MessageSquare, BookOpen, CloudIcon, ExternalLink, File, AlertTriangle,
   X, XCircle, Pencil, ShieldAlert, ClipboardList, Loader2, ListChecks, Maximize2, ChevronLeft,
-  PanelLeftClose, PanelLeftOpen, Lock, Info,
+  PanelLeftClose, PanelLeftOpen, Lock, Info, MessageSquareText, Target,
 } from 'lucide-react'
 import { RespostasTentativasDialog } from '@/components/avaliacoes/respostas-tentativas-dialog'
 import { Button } from '@/components/ui/button'
@@ -31,6 +31,7 @@ import { usePageTitle } from '@/lib/page-title'
 import { DriveSyncPanel } from './drive-sync-panel'
 import { DriveFileViewer } from './drive-file-viewer'
 import { CursoRespostasPanel } from './curso-respostas-panel'
+import { EficaciaEtapa, useMinhaEficacia } from './eficacia-etapa'
 import { cn } from '@/lib/utils'
 import { Carregando } from '@/components/ui/carregando'
 
@@ -231,6 +232,12 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
 
   const isAdmin = user?.role === 'rh' || user?.role === 'gestor'
 
+  // Avaliação de eficácia do próprio usuário: etapa final, depois da prova
+  const [eficaciaMode, setEficaciaMode] = useState(false)
+  const { dados: minhaEficacia, setDados: setMinhaEficacia } = useMinhaEficacia(
+    cursoId, `${progresso?.statusAvaliacao}|${completedLessons.size}|${completedDriveFiles.size}`,
+  )
+
   // Bloqueia saída da página durante avaliação
   useEffect(() => {
     if (!avaliando) return
@@ -277,6 +284,7 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
     setRespostas({})
     setSelectedOptions({})
     setAvaliando(true)
+    setEficaciaMode(false)
     setDriveMode(false)
     setSelectedDriveFile(null)
     setSelectedLesson(null)
@@ -308,9 +316,16 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
   const totalAulas = curso.modulos.reduce((acc, m) => acc + m.aulas.length, 0)
   const totalDriveFiles = curso.driveFiles?.length ?? 0
   const totalItens = totalAulas + totalDriveFiles
-  const percentual = totalItens > 0
-    ? Math.round(((completedLessons.size + completedDriveFiles.size) / totalItens) * 100)
-    : 0
+  const itensFeitos = Math.min(completedLessons.size + completedDriveFiles.size, totalItens)
+  // Conteúdo (aulas + arquivos): 100% libera a avaliação final
+  const percentualConteudo = totalItens > 0 ? Math.round((itensFeitos / totalItens) * 100) : 0
+  // "% concluído" da trilha: conteúdo + avaliação final (aprovada) + avaliação de eficácia (respondida)
+  const extrasTotal = (curso.avaliacao ? 1 : 0) + 1
+  const extrasFeitos = (curso.avaliacao && progresso?.statusAvaliacao === 'aprovado' ? 1 : 0)
+    + (minhaEficacia?.respondida ? 1 : 0)
+  const etapasConcluidasTrilha = itensFeitos + extrasFeitos
+  const totalEtapasTrilha = totalItens + extrasTotal
+  const percentual = Math.min(Math.round((etapasConcluidasTrilha / totalEtapasTrilha) * 100), 100)
 
   // ── Sequência obrigatória ──────────────────────────────────────────────────
   // Aulas na ordem dos módulos, depois os arquivos do Drive. O colaborador só abre
@@ -333,6 +348,7 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
   function abrirEtapa(e: (typeof etapas)[number]) {
     if (!liberada(e.key)) { toast.info(MSG_BLOQUEIO); return }
     setApresentacao(false)
+    setEficaciaMode(false)
     if (e.tipo === 'aula') { setSelectedDriveFile(null); setSelectedLesson(e.aula) }
     else { setSelectedLesson(null); setSelectedDriveFile(e.file) }
   }
@@ -424,6 +440,13 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
     }
   }
 
+  function abrirEficacia() {
+    setEficaciaMode(true)
+    setApresentacao(false)
+    setDriveMode(false)
+    setRespostasMode(false)
+  }
+
   async function handleSubmitAvaliacao() {
     setSubmitting(true)
     try {
@@ -439,12 +462,14 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
         const nota = result.nota_avaliacao ?? result.notaAvaliacao
         const status = result.status_avaliacao ?? result.statusAvaliacao
         if (status === 'aprovado') {
-          toast.success(`Avaliação aprovada! Nota: ${nota}`)
+          toast.success(`Avaliação aprovada! Nota: ${nota}. Agora, a avaliação de eficácia.`)
         } else if (status === 'reprovado') {
           toast.error(`Avaliação reprovada. Nota: ${nota}. Mínimo: ${curso?.avaliacao?.notaMinimaAprovacao ?? 0}`)
         } else {
-          toast.success('Avaliação enviada! Aguarde a revisão do gestor.')
+          toast.success('Avaliação enviada! Aguarde a revisão do gestor. Enquanto isso, responda a avaliação de eficácia.')
         }
+        // Feita a prova (qualquer resultado), segue para a última etapa: a avaliação de eficácia
+        abrirEficacia()
       }
       setAvaliando(false)
     } catch (e: any) {
@@ -480,7 +505,7 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
             <ListChecks className="w-3.5 h-3.5" /> Minhas respostas
           </Button>
         )}
-        {percentual === 100 && !avaliando && curso.avaliacao && (() => {
+        {percentualConteudo === 100 && !avaliando && curso.avaliacao && (() => {
           const st = progresso?.statusAvaliacao
           const tentativasUsadas = progresso?.tentativasRealizadas ?? 0
           const tentativasMax = curso.avaliacao.tentativasPermitidas ?? 3
@@ -522,7 +547,7 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
             <CheckCircle2 className="w-3.5 h-3.5" /> Concluído
           </Badge>
         )}
-        {!avaliando && !respostasMode && !driveMode && !apresentacao && (selectedLesson || selectedDriveFile) && (
+        {!avaliando && !respostasMode && !driveMode && !apresentacao && !eficaciaMode && (selectedLesson || selectedDriveFile) && (
           <Button size="sm" variant="outline" className="flex-shrink-0 gap-1.5" onClick={() => setFoco(true)}
                   title="Mostrar só o material, em tela cheia (Esc para sair)">
             <Maximize2 className="h-4 w-4" /> Modo foco
@@ -564,16 +589,29 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
         )}
       </div>
 
+      {/* Feedback que o instrutor deixou ao corrigir a avaliação de quem está logado */}
+      {!avaliando && progresso?.feedbackGestor?.trim() && (
+        <div className="flex items-start gap-3 px-6 py-3 border-b border-border bg-primary/5">
+          <MessageSquareText className="w-4 h-4 mt-0.5 text-primary flex-shrink-0" />
+          <div className="min-w-0 flex-1">
+            <p className="text-xs font-semibold text-primary">Feedback do instrutor</p>
+            <p className="text-sm text-foreground whitespace-pre-line break-words max-h-28 overflow-y-auto mt-0.5">
+              {progresso.feedbackGestor.trim()}
+            </p>
+          </div>
+        </div>
+      )}
+
       <div className="flex flex-1 overflow-hidden">
         {/* Sidebar do curso — módulos/aulas + materiais */}
         <div className="w-72 flex-shrink-0 border-r border-border overflow-y-auto bg-muted/20">
           <div className="p-3 space-y-1">
             <button
               type="button"
-              onClick={() => { setApresentacao(true); setDriveMode(false); setRespostasMode(false) }}
+              onClick={() => { setApresentacao(true); setDriveMode(false); setRespostasMode(false); setEficaciaMode(false) }}
               className={cn(
                 'w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-left text-xs font-semibold transition-colors',
-                apresentacao && !driveMode && !respostasMode ? 'bg-primary text-primary-foreground' : 'hover:bg-muted/60',
+                apresentacao && !driveMode && !respostasMode && !eficaciaMode ? 'bg-primary text-primary-foreground' : 'hover:bg-muted/60',
               )}
             >
               <Info className="w-3.5 h-3.5 flex-shrink-0" />
@@ -710,8 +748,8 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
               const st = progresso?.statusAvaliacao
               const tentativasUsadas = progresso?.tentativasRealizadas ?? 0
               const tentativasMax = curso.avaliacao!.tentativasPermitidas ?? 3
-              const podeRefazer = percentual === 100 && !st && tentativasUsadas < tentativasMax
-              const podeRetry = percentual === 100 && st === 'reprovado' && tentativasUsadas < tentativasMax
+              const podeRefazer = percentualConteudo === 100 && !st && tentativasUsadas < tentativasMax
+              const podeRetry = percentualConteudo === 100 && st === 'reprovado' && tentativasUsadas < tentativasMax
               const canOpen = podeRefazer || podeRetry
 
               return (
@@ -724,13 +762,41 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
                 >
                   <Award className="w-3.5 h-3.5 flex-shrink-0" />
                   <span>Avaliação Final</span>
-                  {percentual < 100 && <span className="ml-auto text-[10px]">Bloqueado</span>}
-                  {percentual === 100 && st === 'aprovado' && <CheckCircle2 className="ml-auto w-3 h-3 text-green-500" />}
-                  {percentual === 100 && st === 'pendente' && <span className="ml-auto text-[10px] text-yellow-600">Revisão</span>}
-                  {percentual === 100 && tentativasUsadas >= tentativasMax && !st && <span className="ml-auto text-[10px] text-destructive">Esgotado</span>}
+                  {percentualConteudo < 100 && <span className="ml-auto text-[10px]">Bloqueado</span>}
+                  {percentualConteudo === 100 && st === 'aprovado' && <CheckCircle2 className="ml-auto w-3 h-3 text-green-500" />}
+                  {percentualConteudo === 100 && st === 'pendente' && <span className="ml-auto text-[10px] text-yellow-600">Revisão</span>}
+                  {percentualConteudo === 100 && tentativasUsadas >= tentativasMax && !st && <span className="ml-auto text-[10px] text-destructive">Esgotado</span>}
                 </div>
               )
             })()}
+
+            {/* Avaliação de eficácia — última etapa, liberada logo após fazer a prova (ou concluir o conteúdo, sem prova) */}
+            <button
+              type="button"
+              onClick={() => {
+                if (!minhaEficacia?.liberada && !minhaEficacia?.respondida) {
+                  toast.info(curso.avaliacao
+                    ? 'A avaliação de eficácia libera assim que você fizer a avaliação final.'
+                    : 'A avaliação de eficácia libera quando você concluir todo o conteúdo.')
+                  return
+                }
+                abrirEficacia()
+              }}
+              className={cn(
+                'w-full flex items-center gap-2 px-3 py-2.5 rounded-lg text-left text-xs font-medium transition-colors',
+                eficaciaMode ? 'bg-primary text-primary-foreground'
+                  : minhaEficacia?.liberada || minhaEficacia?.respondida ? 'text-primary hover:bg-primary/10'
+                    : 'text-muted-foreground',
+              )}
+            >
+              <Target className="w-3.5 h-3.5 flex-shrink-0" />
+              <span className="flex-1 truncate">Avaliação de eficácia</span>
+              {minhaEficacia?.respondida
+                ? <CheckCircle2 className={cn('w-3 h-3', eficaciaMode ? '' : 'text-green-500')} />
+                : minhaEficacia?.liberada
+                  ? <span className="text-[10px]">Responder</span>
+                  : <span className="text-[10px]">Bloqueado</span>}
+            </button>
           </div>
         </div>
 
@@ -753,12 +819,19 @@ export function CursoDetail({ cursoId, onBack }: CursoDetailProps) {
               </div>
               <DriveSyncPanel courseId={cursoId} />
             </div>
+          ) : eficaciaMode ? (
+            <EficaciaEtapa
+              cursoId={cursoId}
+              dados={minhaEficacia}
+              temProva={!!curso.avaliacao}
+              onRespondida={setMinhaEficacia}
+            />
           ) : apresentacao ? (
             <ApresentacaoTrilha
               curso={curso}
               percentual={percentual}
-              concluidas={etapas.filter(etapaConcluida).length}
-              totalEtapas={etapas.length}
+              concluidas={etapasConcluidasTrilha}
+              totalEtapas={totalEtapasTrilha}
               completedLessons={completedLessons}
               sequencial={!isAdmin}
               onComecar={continuarTrilha}

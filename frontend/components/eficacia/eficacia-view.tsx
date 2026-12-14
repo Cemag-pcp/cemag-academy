@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/dialog'
 import { TablePagination } from '@/components/ui/table-pagination'
 import { api } from '@/lib/api'
+import { cn } from '@/lib/utils'
 import { useAuth } from '@/lib/auth-context'
 import { usePaginatedList, useDebouncedValue } from '@/lib/use-paginated-list'
 
@@ -29,6 +30,9 @@ interface Avaliacao {
   criada_em: string
   data_conclusao: string | null
   status: 'pendente' | 'concluida'
+  eficaz_colaborador: boolean | null
+  justificativa_colaborador: string
+  colaborador_em: string | null
   eficaz_chefia: boolean | null
   justificativa_chefia: string
   chefia_por_nome: string
@@ -133,6 +137,7 @@ export function EficaciaView() {
                 <TableHead>Colaborador</TableHead>
                 <TableHead>Trilha</TableHead>
                 <TableHead>Concluída em</TableHead>
+                <TableHead>Autoavaliação</TableHead>
                 <TableHead>Chefia</TableHead>
                 <TableHead>RH</TableHead>
                 <TableHead className="text-right">Ação</TableHead>
@@ -142,12 +147,12 @@ export function EficaciaView() {
               {loading ? (
                 Array.from({ length: 6 }).map((_, i) => (
                   <TableRow key={i}>
-                    {Array.from({ length: 6 }).map((__, j) => <TableCell key={j}><Skeleton className="h-4 w-24" /></TableCell>)}
+                    {Array.from({ length: 7 }).map((__, j) => <TableCell key={j}><Skeleton className="h-4 w-24" /></TableCell>)}
                   </TableRow>
                 ))
               ) : items.length === 0 ? (
                 <TableRow>
-                  <TableCell colSpan={6} className="text-center py-12 text-muted-foreground">
+                  <TableCell colSpan={7} className="text-center py-12 text-muted-foreground">
                     Nenhuma avaliação de eficácia encontrada
                   </TableCell>
                 </TableRow>
@@ -161,6 +166,7 @@ export function EficaciaView() {
                     </TableCell>
                     <TableCell className="text-sm max-w-64"><p className="line-clamp-2">{a.curso_titulo}</p></TableCell>
                     <TableCell className="text-xs text-muted-foreground whitespace-nowrap">{fmt(a.data_conclusao ?? a.criada_em)}</TableCell>
+                    <TableCell><Parecer valor={a.eficaz_colaborador} por="" em={a.colaborador_em} /></TableCell>
                     <TableCell><Parecer valor={a.eficaz_chefia} por={a.chefia_por_nome} em={a.chefia_em} /></TableCell>
                     <TableCell><Parecer valor={a.eficaz_rh} por={a.rh_por_nome} em={a.rh_em} /></TableCell>
                     <TableCell className="text-right">
@@ -188,6 +194,31 @@ export function EficaciaView() {
   )
 }
 
+type Etapa = 'colaborador' | 'chefia' | 'rh'
+
+// Os três pareceres são independentes: cada um responde quando quiser
+const ETAPAS_EFICACIA: { chave: Etapa; titulo: string }[] = [
+  { chave: 'colaborador', titulo: 'Autoavaliação do colaborador' },
+  { chave: 'chefia', titulo: 'Parecer da chefia' },
+  { chave: 'rh', titulo: 'Parecer do RH' },
+]
+
+function respostaDa(a: Avaliacao, etapa: Etapa) {
+  if (etapa === 'colaborador') {
+    return { valor: a.eficaz_colaborador, texto: a.justificativa_colaborador, por: a.colaborador_nome, em: a.colaborador_em }
+  }
+  if (etapa === 'chefia') {
+    return { valor: a.eficaz_chefia, texto: a.justificativa_chefia, por: a.chefia_por_nome, em: a.chefia_em }
+  }
+  return { valor: a.eficaz_rh, texto: a.justificativa_rh, por: a.rh_por_nome, em: a.rh_em }
+}
+
+function SeloResultado({ valor }: { valor: boolean }) {
+  return valor
+    ? <Badge className="gap-1 text-[11px] bg-emerald-500/10 text-emerald-700 border border-emerald-200 dark:text-emerald-400"><CheckCircle2 className="w-3 h-3" />Eficaz</Badge>
+    : <Badge className="gap-1 text-[11px] bg-red-500/10 text-red-700 border border-red-200 dark:text-red-400"><XCircle className="w-3 h-3" />Não eficaz</Badge>
+}
+
 function AvaliarDialog({ avaliacao, papel, onClose, onSalvo }: {
   avaliacao: Avaliacao | null
   papel: 'rh' | 'chefia'
@@ -197,11 +228,14 @@ function AvaliarDialog({ avaliacao, papel, onClose, onSalvo }: {
   const [eficaz, setEficaz] = useState<boolean | null>(null)
   const [justificativa, setJustificativa] = useState('')
   const [salvando, setSalvando] = useState(false)
+  // Parecer já dado: mostra a resposta; "Alterar" abre o formulário preenchido
+  const [editando, setEditando] = useState(false)
 
   useEffect(() => {
     if (!avaliacao) return
     setEficaz(papel === 'rh' ? avaliacao.eficaz_rh : avaliacao.eficaz_chefia)
     setJustificativa((papel === 'rh' ? avaliacao.justificativa_rh : avaliacao.justificativa_chefia) ?? '')
+    setEditando(false)
   }, [avaliacao, papel])
 
   async function salvar() {
@@ -222,53 +256,123 @@ function AvaliarDialog({ avaliacao, papel, onClose, onSalvo }: {
     }
   }
 
-  const outro = papel === 'rh'
-    ? { titulo: 'Parecer da chefia', valor: avaliacao?.eficaz_chefia, texto: avaliacao?.justificativa_chefia, por: avaliacao?.chefia_por_nome }
-    : { titulo: 'Parecer do RH', valor: avaliacao?.eficaz_rh, texto: avaliacao?.justificativa_rh, por: avaliacao?.rh_por_nome }
+  const jaRespondi = avaliacao ? respostaDa(avaliacao, papel).valor !== null : false
+  // Formulário aberto: ainda não respondi, ou cliquei em "Alterar" (os três pareceres são independentes)
+  const formAberto = !!avaliacao && (!jaRespondi || editando)
 
   return (
     <Dialog open={!!avaliacao} onOpenChange={o => { if (!o && !salvando) onClose() }}>
-      <DialogContent className="max-w-lg">
+      <DialogContent className="max-w-xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Avaliação de eficácia</DialogTitle>
-          <DialogDescription>
-            {avaliacao?.colaborador_nome} — {avaliacao?.curso_titulo}
+          <DialogDescription asChild>
+            <div className="space-y-0.5">
+              <p className="text-sm font-medium text-foreground">{avaliacao?.colaborador_nome}</p>
+              <p className="text-xs">
+                {[avaliacao?.colaborador_matricula, avaliacao?.colaborador_setor].filter(Boolean).join(' · ')}
+              </p>
+              <p className="text-xs">
+                <span className="text-foreground">{avaliacao?.curso_titulo}</span>
+                {avaliacao && <> · concluída em {fmt(avaliacao.data_conclusao ?? avaliacao.criada_em)}</>}
+              </p>
+            </div>
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4">
-          <div>
-            <Label className="mb-2 block">O treinamento foi eficaz? ({papel === 'rh' ? 'RH' : 'chefia'})</Label>
-            <div className="grid grid-cols-2 gap-2">
-              <Button type="button" variant={eficaz === true ? 'default' : 'outline'}
-                      className={eficaz === true ? 'bg-emerald-600 hover:bg-emerald-700' : ''} onClick={() => setEficaz(true)}>
-                <CheckCircle2 className="w-4 h-4 mr-1.5" /> Eficaz
-              </Button>
-              <Button type="button" variant={eficaz === false ? 'default' : 'outline'}
-                      className={eficaz === false ? 'bg-red-600 hover:bg-red-700' : ''} onClick={() => setEficaz(false)}>
-                <XCircle className="w-4 h-4 mr-1.5" /> Não eficaz
-              </Button>
-            </div>
-          </div>
-          <div>
-            <Label>Justificativa {eficaz === false && <span className="text-destructive">*</span>}</Label>
-            <Textarea className="mt-1 min-h-24" value={justificativa} onChange={e => setJustificativa(e.target.value)}
-                      placeholder="O colaborador aplica o que foi treinado? O que observou na prática?" />
-          </div>
-          {outro.valor !== null && outro.valor !== undefined && (
-            <div className="rounded-md border bg-muted/30 p-3 text-xs space-y-1">
-              <p className="font-semibold">{outro.titulo}: {outro.valor ? 'Eficaz' : 'Não eficaz'}{outro.por ? ` · ${outro.por}` : ''}</p>
-              {outro.texto && <p className="text-muted-foreground whitespace-pre-line">{outro.texto}</p>}
-            </div>
-          )}
-        </div>
+        {avaliacao && (
+          <ol className="relative space-y-0">
+            {ETAPAS_EFICACIA.map((etapa, i) => {
+              const r = respostaDa(avaliacao, etapa.chave)
+              const feita = r.valor !== null
+              const minha = etapa.chave === papel
+              const ultima = i === ETAPAS_EFICACIA.length - 1
+              return (
+                <li key={etapa.chave} className="relative flex gap-3 pb-5 last:pb-0">
+                  {/* Linha ligando as etapas */}
+                  {!ultima && <span className={cn('absolute left-[13px] top-7 bottom-0 w-px', feita ? 'bg-primary/40' : 'bg-border')} />}
+                  <span className={cn(
+                    'relative z-10 flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-full border-2 text-xs font-semibold',
+                    feita
+                      ? (r.valor ? 'border-emerald-500 bg-emerald-500 text-white' : 'border-red-500 bg-red-500 text-white')
+                      : minha ? 'border-primary bg-background text-primary' : 'border-border bg-muted text-muted-foreground',
+                  )}>
+                    {feita ? (r.valor ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />) : i + 1}
+                  </span>
+
+                  <div className="min-w-0 flex-1 pt-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-sm font-semibold">{etapa.titulo}</p>
+                      {minha && <Badge variant="outline" className="text-[10px]">Você</Badge>}
+                      {feita && <SeloResultado valor={!!r.valor} />}
+                      {!feita && !minha && (
+                        <span className="flex items-center gap-1 text-[11px] text-amber-600"><Clock className="h-3 w-3" /> Pendente</span>
+                      )}
+                    </div>
+
+                    {feita && (
+                      <p className="mt-0.5 text-[11px] text-muted-foreground">
+                        {[etapa.chave !== 'colaborador' ? r.por : null, r.em ? fmt(r.em) : null].filter(Boolean).join(' · ')}
+                      </p>
+                    )}
+                    {feita && r.texto?.trim() && !(minha && formAberto) && (
+                      <blockquote className="mt-2 rounded-md border-l-2 border-primary/40 bg-muted/40 px-3 py-2 text-sm whitespace-pre-line break-words">
+                        {r.texto.trim()}
+                      </blockquote>
+                    )}
+                    {minha && feita && !editando && (
+                      <Button variant="link" size="sm" className="h-auto px-0 mt-1 text-xs" onClick={() => setEditando(true)}>
+                        Alterar meu parecer
+                      </Button>
+                    )}
+
+                    {/* Formulário do meu parecer, na minha etapa */}
+                    {minha && formAberto && (
+                      <div className="mt-3 space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-3">
+                        <div>
+                          <Label className="mb-2 block text-xs">O treinamento foi eficaz para este colaborador?</Label>
+                          <div className="grid grid-cols-2 gap-2">
+                            <Button type="button" size="sm" variant={eficaz === true ? 'default' : 'outline'}
+                                    className={eficaz === true ? 'bg-emerald-600 hover:bg-emerald-700' : ''} onClick={() => setEficaz(true)}>
+                              <CheckCircle2 className="w-4 h-4 mr-1.5" /> Eficaz
+                            </Button>
+                            <Button type="button" size="sm" variant={eficaz === false ? 'default' : 'outline'}
+                                    className={eficaz === false ? 'bg-red-600 hover:bg-red-700' : ''} onClick={() => setEficaz(false)}>
+                              <XCircle className="w-4 h-4 mr-1.5" /> Não eficaz
+                            </Button>
+                          </div>
+                        </div>
+                        <div>
+                          <Label className="text-xs">
+                            Justificativa {eficaz === false ? <span className="text-destructive">*</span> : <span className="text-muted-foreground font-normal">(opcional)</span>}
+                          </Label>
+                          <Textarea className="mt-1 min-h-24 bg-background" value={justificativa} onChange={e => setJustificativa(e.target.value)}
+                                    placeholder={papel === 'chefia'
+                                      ? 'O colaborador aplica o que foi treinado? O que você observou na prática?'
+                                      : 'Considerando a autoavaliação e o parecer da chefia, o treinamento atingiu o objetivo?'} />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </li>
+              )
+            })}
+          </ol>
+        )}
 
         <DialogFooter>
-          <Button variant="outline" onClick={onClose} disabled={salvando}>Cancelar</Button>
-          <Button onClick={salvar} disabled={salvando || eficaz === null}>
-            {salvando && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />}
-            Registrar parecer
-          </Button>
+          {formAberto ? (
+            <>
+              <Button variant="outline" onClick={() => (editando ? setEditando(false) : onClose())} disabled={salvando}>
+                Cancelar
+              </Button>
+              <Button onClick={salvar} disabled={salvando || eficaz === null}>
+                {salvando && <Loader2 className="w-4 h-4 mr-1.5 animate-spin" />}
+                Registrar parecer
+              </Button>
+            </>
+          ) : (
+            <Button variant="outline" onClick={onClose}>Fechar</Button>
+          )}
         </DialogFooter>
       </DialogContent>
     </Dialog>

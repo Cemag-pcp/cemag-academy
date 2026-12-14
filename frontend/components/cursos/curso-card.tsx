@@ -1,6 +1,6 @@
 'use client'
 
-import { BookOpen, Clock, Users, UserPen, ChevronRight, CalendarDays, History, Lock, MoreVertical, Edit, Ban, ClipboardList, Copy } from 'lucide-react'
+import { BookOpen, Clock, Users, UserPen, ChevronRight, CalendarDays, History, Lock, MoreVertical, Edit, Ban, ClipboardList, Copy, MessageSquareText } from 'lucide-react'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -147,6 +147,16 @@ export function CursoCard({
             <span className="text-muted-foreground">Progresso</span>
             <span className="font-medium">{progresso.percentual}%</span>
           </p>
+        )}
+
+        {/* Feedback do instrutor na correção da avaliação (texto completo dentro da trilha) */}
+        {progresso?.feedbackGestor?.trim() && (
+          <div className="mb-3 rounded-md border border-primary/20 bg-primary/5 px-2.5 py-2" title={progresso.feedbackGestor.trim()}>
+            <p className="flex items-center gap-1 text-[11px] font-semibold text-primary">
+              <MessageSquareText className="w-3 h-3 flex-shrink-0" /> Feedback do instrutor
+            </p>
+            <p className="text-xs text-foreground line-clamp-2 mt-0.5 break-words">{progresso.feedbackGestor.trim()}</p>
+          </div>
         )}
 
         {/* Footer */}

@@ -8,7 +8,8 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
-import { CorrecaoAbertas, pontosIniciais, pontosValidos, type PontosAbertas } from '@/components/avaliacoes/correcao-abertas'
+import { CorrecaoAbertas, notaPrevista, pontosIniciais, pontosValidos, type PontosAbertas } from '@/components/avaliacoes/correcao-abertas'
+import { ConfirmarDecisao } from '@/components/avaliacoes/confirmar-decisao'
 import { Skeleton } from '@/components/ui/skeleton'
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle,
@@ -34,6 +35,8 @@ export function CursoRespostasPanel({ cursoId }: Props) {
   const [pontos, setPontos] = useState<PontosAbertas>({})
   const [feedback, setFeedback] = useState('')
   const [processing, setProcessing] = useState(false)
+  // Aprovar/Reprovar pede uma segunda confirmação (true = aprovar, false = reprovar)
+  const [confirmar, setConfirmar] = useState<boolean | null>(null)
   const [respostasDe, setRespostasDe] = useState<string | null>(null)
 
   // Filter to only this course
@@ -42,6 +45,15 @@ export function CursoRespostasPanel({ cursoId }: Props) {
   const pendentes = items.filter(a => !a.statusAvaliacao || a.statusAvaliacao === 'pendente').length
   const aprovados = items.filter(a => a.statusAvaliacao === 'aprovado').length
   const reprovados = items.filter(a => a.statusAvaliacao === 'reprovado').length
+
+  function pedirConfirmacao(aprovar: boolean) {
+    if (!selected) return
+    if (!pontosValidos(selected, pontos)) {
+      toast.error('Informe a pontuação de cada questão, entre 0 e o valor dela.')
+      return
+    }
+    setConfirmar(aprovar)
+  }
 
   async function handleAction(aprovar: boolean) {
     if (!selected) return
@@ -69,6 +81,7 @@ export function CursoRespostasPanel({ cursoId }: Props) {
       toast.error(e?.message ?? 'Erro ao salvar avaliação. Tente novamente.')
     } finally {
       setProcessing(false)
+      setConfirmar(null)
     }
   }
 
@@ -232,19 +245,28 @@ export function CursoRespostasPanel({ cursoId }: Props) {
               <Button variant="outline" onClick={() => setSelected(null)}>Cancelar</Button>
               <Button
                 variant="outline"
-                onClick={() => handleAction(false)}
+                onClick={() => pedirConfirmacao(false)}
                 disabled={processing}
                 className="border-destructive/40 text-destructive hover:bg-destructive/10"
               >
                 <XCircle className="w-4 h-4 mr-1.5" /> Reprovar
               </Button>
-              <Button onClick={() => handleAction(true)} disabled={processing}>
+              <Button onClick={() => pedirConfirmacao(true)} disabled={processing}>
                 <CheckCircle2 className="w-4 h-4 mr-1.5" /> Aprovar
               </Button>
             </DialogFooter>
           )}
         </DialogContent>
       </Dialog>
+
+      <ConfirmarDecisao
+        decisao={confirmar}
+        colaborador={selected?.colaboradorNome}
+        nota={selected ? notaPrevista(selected, pontos) : null}
+        processando={processing}
+        onConfirmar={() => { if (confirmar !== null) handleAction(confirmar) }}
+        onCancelar={() => setConfirmar(null)}
+      />
 
       <RespostasTentativasDialog
         progressoId={respostasDe}

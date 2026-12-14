@@ -19,6 +19,7 @@ class AvaliacaoEficaciaSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'colaborador', 'colaborador_nome', 'colaborador_matricula', 'colaborador_setor',
             'colaborador_cargo', 'curso', 'curso_titulo', 'criada_em', 'data_conclusao', 'status',
+            'eficaz_colaborador', 'justificativa_colaborador', 'colaborador_em',
             'eficaz_chefia', 'justificativa_chefia', 'chefia_por', 'chefia_por_nome', 'chefia_em',
             'eficaz_rh', 'justificativa_rh', 'rh_por', 'rh_por_nome', 'rh_em',
         ]

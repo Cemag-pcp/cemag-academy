@@ -590,6 +590,12 @@ class Command(BaseCommand):
             pares.add((uid, cid))
             av = AvaliacaoEficacia(id=uuid.uuid4(), colaborador_id=uid, curso_id=uuid.UUID(cid))
             for r in sorted(respostas[a['id']], key=lambda x: x['data_resposta'] or a['created_at']):
+                # Resposta do próprio colaborador = autoavaliação; senão ADM/DIR → RH, demais → chefia
+                if r['usuario_id'] == a['usuario_id']:
+                    av.eficaz_colaborador = bool(r['eficacia_qualificacao'])
+                    av.justificativa_colaborador = r['justificativa_qualificacao'] or ''
+                    av.colaborador_em = r['data_resposta']
+                    continue
                 papel = 'rh' if tipo_login.get(r['usuario_id']) in ('ADM', 'DIR') else 'chefia'
                 setattr(av, f'eficaz_{papel}', bool(r['eficacia_qualificacao']))
                 setattr(av, f'justificativa_{papel}', r['justificativa_qualificacao'] or '')

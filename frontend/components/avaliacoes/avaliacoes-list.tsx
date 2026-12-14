@@ -20,7 +20,8 @@ import {
 import { toast } from 'sonner'
 import { useAuth } from '@/lib/auth-context'
 import { useAvaliacoes, type AvaliacaoItem } from '@/lib/use-avaliacoes'
-import { CorrecaoAbertas, pontosIniciais, pontosValidos, type PontosAbertas } from '@/components/avaliacoes/correcao-abertas'
+import { CorrecaoAbertas, notaPrevista, pontosIniciais, pontosValidos, type PontosAbertas } from '@/components/avaliacoes/correcao-abertas'
+import { ConfirmarDecisao } from '@/components/avaliacoes/confirmar-decisao'
 
 const statusConfig: Record<string, { label: string; color: string }> = {
   pendente: { label: 'Pendente', color: 'bg-warning/10 text-warning-foreground border-warning/20' },
@@ -181,6 +182,8 @@ export function AvaliacoesList({ abrirId }: { abrirId?: string } = {}) {
   const [pontos, setPontos] = useState<PontosAbertas>({})
   const [feedback, setFeedback] = useState('')
   const [processing, setProcessing] = useState(false)
+  // Aprovar/Reprovar pede uma segunda confirmação (true = aprovar, false = reprovar)
+  const [confirmar, setConfirmar] = useState<boolean | null>(null)
   const [abertoViaLink, setAbertoViaLink] = useState(false)
 
   // Link da notificação (/avaliacoes/revisar/<id>): abre direto a avaliação do colaborador
@@ -226,6 +229,15 @@ export function AvaliacoesList({ abrirId }: { abrirId?: string } = {}) {
     setFeedback(f)
   }
 
+  function pedirConfirmacao(aprovar: boolean) {
+    if (!selected) return
+    if (!pontosValidos(selected, pontos)) {
+      toast.error('Informe a pontuação de cada questão, entre 0 e o valor dela.')
+      return
+    }
+    setConfirmar(aprovar)
+  }
+
   async function handleAction(aprovar: boolean) {
     if (!selected) return
     setProcessing(true)
@@ -252,6 +264,7 @@ export function AvaliacoesList({ abrirId }: { abrirId?: string } = {}) {
       toast.error(e?.message ?? 'Erro ao salvar avaliação. Tente novamente.')
     } finally {
       setProcessing(false)
+      setConfirmar(null)
     }
   }
 
@@ -356,19 +369,28 @@ export function AvaliacoesList({ abrirId }: { abrirId?: string } = {}) {
               <Button variant="outline" onClick={() => setSelected(null)}>Cancelar</Button>
               <Button
                 variant="outline"
-                onClick={() => handleAction(false)}
+                onClick={() => pedirConfirmacao(false)}
                 disabled={processing}
                 className="border-destructive/40 text-destructive hover:bg-destructive/10"
               >
                 <XCircle className="w-4 h-4 mr-1.5" /> Reprovar
               </Button>
-              <Button onClick={() => handleAction(true)} disabled={processing}>
+              <Button onClick={() => pedirConfirmacao(true)} disabled={processing}>
                 <CheckCircle2 className="w-4 h-4 mr-1.5" /> Aprovar
               </Button>
             </DialogFooter>
           )}
         </DialogContent>
       </Dialog>
+
+      <ConfirmarDecisao
+        decisao={confirmar}
+        colaborador={selected?.colaboradorNome}
+        nota={selected ? notaPrevista(selected, pontos) : null}
+        processando={processing}
+        onConfirmar={() => { if (confirmar !== null) handleAction(confirmar) }}
+        onCancelar={() => setConfirmar(null)}
+      />
 
       <RespostasTentativasDialog
         progressoId={respostasDe}

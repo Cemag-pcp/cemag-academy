@@ -15,17 +15,38 @@ from apps.accounts.permissions import IsRHOrGestor
 from apps.courses.models import Course, Lesson, Question, DriveFile, NOTA_MAXIMA
 
 
+def _conteudo(progress):
+    """(itens de conteúdo concluídos, total de itens): aulas + arquivos do Drive."""
+    total = (Lesson.objects.filter(modulo__curso=progress.curso).count()
+             + DriveFile.objects.filter(course=progress.curso).count())
+    feitos = len(progress.aulas_completas) + len(progress.arquivos_drive_completos)
+    return min(feitos, total), total
+
+
+def conteudo_concluido(progress) -> bool:
+    """Todas as aulas e arquivos concluídos (libera a avaliação final)."""
+    feitos, total = _conteudo(progress)
+    return total > 0 and feitos >= total
+
+
 def _recalc_percentual(progress):
-    """Recalcula o percentual levando em conta aulas E arquivos Drive."""
-    total_lessons = Lesson.objects.filter(modulo__curso=progress.curso).count()
-    total_drive   = DriveFile.objects.filter(course=progress.curso).count()
-    total         = total_lessons + total_drive
-
-    if total == 0:
-        return
-
-    concluidos = len(progress.aulas_completas) + len(progress.arquivos_drive_completos)
-    progress.percentual = min((concluidos / total) * 100, 100.0)
+    """
+    Percentual da trilha = etapas concluídas / total de etapas, contando:
+    cada aula e arquivo do Drive, a avaliação final (quando aprovada, se a trilha
+    tiver prova) e a avaliação de eficácia do colaborador (quando respondida).
+    """
+    from apps.eficacia.models import AvaliacaoEficacia
+    feitos, total = _conteudo(progress)
+    if hasattr(progress.curso, 'avaliacao'):
+        total += 1
+        if progress.status_avaliacao == CourseProgress.EvaluationStatus.APROVADO:
+            feitos += 1
+    total += 1  # avaliação de eficácia
+    if AvaliacaoEficacia.objects.filter(
+        colaborador_id=progress.colaborador_id, curso_id=progress.curso_id, eficaz_colaborador__isnull=False,
+    ).exists():
+        feitos += 1
+    progress.percentual = round(min(feitos / total * 100, 100.0), 2)
 
 
 def _sequencia(curso):
@@ -421,7 +442,7 @@ class CourseProgressViewSet(viewsets.ModelViewSet):
 
         if aprovado:
             progress.status = CourseProgress.Status.CONCLUIDO
-            progress.percentual = 100.0
+            _recalc_percentual(progress)  # prova aprovada conta como etapa
             progress.data_conclusao = timezone.now().date()
             
             # Gerar certificado automaticamente
@@ -529,7 +550,7 @@ class CourseProgressViewSet(viewsets.ModelViewSet):
             
             if novo_status == 'aprovado':
                 progress.status = CourseProgress.Status.CONCLUIDO
-                progress.percentual = 100.0
+                _recalc_percentual(progress)  # prova aprovada conta como etapa
                 if not progress.data_conclusao:
                     progress.data_conclusao = timezone.now().date()
                 

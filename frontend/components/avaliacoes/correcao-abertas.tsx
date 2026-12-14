@@ -41,6 +41,13 @@ function notaObjetivas(av: AvaliacaoItem) {
   return Math.max((av.notaAvaliacao ?? 0) - anteriores, 0)
 }
 
+/** Nota final com a pontuação digitada (objetivas + abertas), ou null se algum campo estiver inválido. */
+export function notaPrevista(av: AvaliacaoItem, pontos: PontosAbertas): number | null {
+  const valida = pontosValidos(av, pontos)
+  if (!valida) return null
+  return Math.round((notaObjetivas(av) + Object.values(valida).reduce((s, n) => s + n, 0)) * 100) / 100
+}
+
 interface Props {
   item: AvaliacaoItem
   pontos: PontosAbertas
